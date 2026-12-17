@@ -1,6 +1,56 @@
 Traduction française du ChangeLog de FPAC. Original en anglais dans le fichier ChangeLog.
 Les noms de fichiers, de fonctions et de variables sont conservés tels quels.
 
+fpac (4.2.3)
+
+	* fpacnode : les messages faits avec ce que tape l'utilisateur sont
+	  limités. Un mot d'environ 230 caractères, repris dans un message
+	  d'erreur, dépassait un tampon de 256 octets et arrêtait la
+	  session.
+
+	* fpacnode : un indicatif de 8 ou 9 caractères sans SSID, donné à
+	  l'ouverture d'une session telnet, n'écrit plus après son champ.
+
+	* fpacnode : alias de fpac.conf. La ligne faite à partir d'un alias
+	  est limitée : « MONitor » suivi de 1100 caractères arrêtait la
+	  session. Une ligne trop longue est refusée, et non coupée. Un
+	  alias qui s'appelle lui-même, directement ou par un autre, est
+	  arrêté après 8 niveaux avec un message. Un mot contenant « .. »
+	  donne un mot vide, là où le contenu de la mémoire était utilisé.
+
+	* fpacnode : Connect. « telnet <machine> » sans port fonctionne
+	  quand /etc/services n'a pas de ligne telnet (port 23) ; une route
+	  FlexNet n'écrit plus dans la table des passerelles ; le socket
+	  est fermé quand le nœud NetRom est inconnu.
+
+	* yapp : l'en-tête envoyé par l'autre station est vérifié. Plus de
+	  trois champs étaient écrits après une table, sur la pile. Sans
+	  nom sur la ligne de commande, seule la dernière partie du nom
+	  reçu est gardée (« /etc/x » et « ../x » donnent « x ») et un
+	  fichier caché est refusé. Avec un nom, un deuxième fichier est
+	  refusé : il était écrit sous le nom choisi par l'autre station.
+
+	* yapp : il s'arrête quand l'autre station part, alors qu'il
+	  occupait tout le processeur sans fin. Plus de division par zéro
+	  après un transfert de moins d'une seconde ; la vitesse d'un
+	  fichier envoyé est juste ; « yapp -d » seul fonctionne ; un
+	  chemin long et un fichier vide sont envoyés correctement.
+	  yapp(1) décrit le programme.
+
+	* fpacshell : la réponse au mot de passe et le nombre d'arguments
+	  sont limités ; il s'arrête à la fin de son entrée.
+
+	* fpacwpd : une fiche d'utilisateur renvoyée avec seulement sa date
+	  changée reçoit la réponse OK. Elle n'est toujours ni enregistrée
+	  ni rediffusée, mais fpad écrivait « wp_set() error - type 3
+	  response 3 status 2 » à chaque connexion d'une telle station
+	  (toutes les 15 minutes chez VK7HDM).
+
+	* exemple fpac.routes : explique l'ordre de plusieurs routes vers
+	  la même adresse (la dernière ligne est la voie principale).
+
+	* configure.ac : version 4.2.3.
+
 fpac (4.2.2)
 
 	* fpacrtd : un nœud entendu sur un port qui a terminé trois

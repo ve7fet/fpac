@@ -1,3 +1,20 @@
+FPAC 4.2.3 — safer fpacnode and yapp
+====================================
+
+  * fpacnode no longer stops a session on a very long word, a long
+    callsign, or an alias of fpac.conf that calls itself. It answers
+    with a message. Nothing changes in the commands.
+
+  * yapp no longer trusts the file name and the header sent by the
+    other station, and stops when that station leaves. A sysop who
+    uses YPUT should install this version.
+
+  * fpacwpd no longer answers with an error when a station connects
+    again with the same address: fpad stops logging "wp_set() error"
+    for it.
+
+  * No configuration file has to be changed.
+
 FPAC 4.2.2 — fpacrtd fix, fpac-node-setup in French and English
 ===============================================================
 

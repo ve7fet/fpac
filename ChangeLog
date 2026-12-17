@@ -1,3 +1,50 @@
+fpac (4.2.3)
+
+	* fpacnode: the messages made from what the user typed are bounded.
+	  A word of about 230 characters, shown back in an error message,
+	  went past a buffer of 256 bytes and ended the session.
+
+	* fpacnode: a callsign of 8 or 9 characters without SSID, given at
+	  the login of a telnet session, no longer writes past its field.
+
+	* fpacnode: aliases of fpac.conf. The line made from an alias is
+	  bounded: "MONitor" followed by 1100 characters ended the session.
+	  A line too long is refused, not cut. An alias that calls itself,
+	  directly or through another one, is stopped after 8 levels with
+	  a message. A word holding ".." gives an empty word, where the
+	  content of the memory was used.
+
+	* fpacnode: Connect. "telnet <host>" without a port works when
+	  /etc/services has no telnet line (port 23); a FlexNet route no
+	  longer writes into the gateway table; the socket is closed when
+	  the NetRom node is unknown.
+
+	* yapp: the header sent by the other station is checked. More than
+	  three fields were written past a table on the stack. Without a
+	  name on the command line, only the last part of the received
+	  name is kept ("/etc/x" and "../x" give "x") and a hidden file is
+	  refused. With a name, a second file is refused: it was written
+	  under the name chosen by the other station.
+
+	* yapp: it stops when the other station leaves, where it used the
+	  whole processor for ever. No more division by zero after a
+	  transfer of less than one second; the speed of a file sent is
+	  right; "yapp -d" alone works; a long path and an empty file are
+	  sent correctly. yapp(1) describes the program.
+
+	* fpacshell: the answer to the password and the number of
+	  arguments are bounded; it stops at the end of its input.
+
+	* fpacwpd: a user record set again with only its date changed is
+	  answered OK. It is still neither stored nor broadcast again, but
+	  fpad logged "wp_set() error - type 3 response 3 status 2" at each
+	  connection of such a station (every 15 minutes at VK7HDM).
+
+	* fpac.routes example: explain the order of several routes to the
+	  same address (the last line is the main one).
+
+	* configure.ac: version 4.2.3.
+
 fpac (4.2.2)
 
 	* fpacrtd: a node heard on a port that ended three sessions
