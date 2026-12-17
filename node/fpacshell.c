@@ -235,7 +235,7 @@ int md_check (cfg_t * cfg)
 	int cnt;
 	int net_pos[5];
 	char netrom[6];
-	char temp[256];
+	char temp[300];		/* time and password, 255 characters */
 	char buf[256];
 	char hostname[128];
 /*	char md2str[33]; */
@@ -261,7 +261,7 @@ int md_check (cfg_t * cfg)
 	/*limit hostname to 20 characters */
 	hostname[20] = '\0';
 
-	sprintf (temp, "%s> %d %d %d %d %d [%010ld]\n",
+	snprintf (temp, sizeof (temp), "%s> %d %d %d %d %d [%010ld]\n",
 			 hostname,
 			 net_pos[0] + 1,
 			 net_pos[1] + 1,
@@ -272,11 +272,11 @@ int md_check (cfg_t * cfg)
 
 	write_ax25 (temp, strlen (temp));
 
-	sprintf (temp, "%010d%s", (int) now, cfg->password);
+	snprintf (temp, sizeof (temp), "%010d%s", (int) now, cfg->password);
 /*	MD2String (md2str, temp); */
 	MD5String (md5str, temp);
 
-	cnt = read_ax25 (buf, sizeof (buf));
+	cnt = read_ax25 (buf, sizeof (buf) - 1);
 	if (cnt < 0)				/* Connection died */
 	{
 		return 0;
@@ -502,11 +502,11 @@ int main (int argc, char **argv)
 /*		int i;*/
 		for (i = 0 ; i < (argc-1) ; i++)
 		{
-			if (i == 20)
+			if (i == 19)	/* the last one is for the NULL */
 				break;
 			chargv[i] = argv[i+1];
 		}
-		chargc = argc-1;
+		chargc = i;
 	}
 	chargv[chargc] = NULL;
 
@@ -526,7 +526,7 @@ int main (int argc, char **argv)
 		
 	if (pid != -1)
 	{
-		child_pid = 0;
+		child_pid = pid;
 		signal (SIGHUP, signal_handler);
 		signal (SIGTERM, signal_handler);
 		signal (SIGINT, signal_handler);
@@ -545,7 +545,7 @@ int main (int argc, char **argv)
 				if (FD_ISSET (0, &fds_read))
 				{
 					cnt = read_ax25 (buf, sizeof (buf));
-					if (cnt < 0)	/* Connection died */
+					if (cnt <= 0)	/* Connection died or closed */
 					{
 						break;
 					}
