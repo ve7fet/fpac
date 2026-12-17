@@ -152,6 +152,7 @@ extern void free_cmdlist(struct cmd *list);
 extern void insert_cmd(struct cmd **list, struct cmd *new);
 extern int add_internal_cmd(struct cmd **list, char *name, int len, int visible, int (*function) (int argc, char **argv));
 extern int parse_args(char **argv, char *cmd);
+extern int parse_args_n(char **argv, int size, char *cmd);
 extern int cmdparse(struct cmd *cmdp, char *cmdline);
 
 /* in util.c */

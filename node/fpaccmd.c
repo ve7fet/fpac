@@ -30,26 +30,46 @@
 #include "io.h"
 
 
-static void expand_string (char *dest, char *src, int argc, char **argv)
-{
-	char tmpbuf[1024], def[64];
-	char *p1, *p2, *cp;
-	int n, skip;
+#define CMDBUF_LEN	1024	/* command line made from an alias */
+#define ALIAS_DEPTH	8	/* aliases calling each other */
 
-	if (strchr (src, '%') == NULL)
-	{
-		strcpy (dest, src);
-		return;
-	}
+/*
+ * Add src to dest, which holds size bytes and already has len of them.
+ * Returns the new length, -1 when src does not fit.
+ */
+static int add_text (char *dest, int size, int len, const char *src)
+{
+	int n = strlen (src);
+
+	if (len < 0 || len + n >= size)
+		return -1;
+	memcpy (dest + len, src, n + 1);
+	return len + n;
+}
+
+/*
+ * Replace the %... of an alias. F6BVP 2026-12-17: the words typed by the
+ * user were copied whatever their length, and a word holding ".." left
+ * tmpbuf as it was, not initialised. Returns -1 when the result does not
+ * fit in dest: a command cut short would be another command.
+ */
+static int expand_string (char *dest, int size, char *src, int argc, char **argv)
+{
+	char tmpbuf[CMDBUF_LEN], def[64];
+	char *p1, *cp;
+	int n, skip, t, len = 0;
+
+	dest[0] = '\0';
 	p1 = src;
-	p2 = dest;
 	while (*p1)
 	{
 		if (*p1 == '%')
 		{
 			p1++;
 			skip = 1;
+			t = 0;
 			def[0] = 0;
+			tmpbuf[0] = '\0';
 			if (*p1 == '{')
 			{
 				p1++;
@@ -57,7 +77,7 @@ static void expand_string (char *dest, char *src, int argc, char **argv)
 				{
 					skip = cp - p1 + 1;
 					cp = p1;
-					if (*++cp == ':')
+					if (*cp != '}' && *++cp == ':')
 					{
 						cp++;
 						n = min (skip - 3, 63);
@@ -70,23 +90,23 @@ static void expand_string (char *dest, char *src, int argc, char **argv)
 			{
 			case 'u':
 			case 'U':
-				strcpy (tmpbuf, User.call);
+				t = add_text (tmpbuf, sizeof (tmpbuf), 0, User.call);
 				if ((cp = strrchr (tmpbuf, '-')))
 					*cp = 0;
 				break;
 			case 's':
 			case 'S':
-				strcpy (tmpbuf, User.call);
+				t = add_text (tmpbuf, sizeof (tmpbuf), 0, User.call);
 				break;
 			case 'p':
 			case 'P':
-				strcpy (tmpbuf, User.ul_name);
+				t = add_text (tmpbuf, sizeof (tmpbuf), 0, User.ul_name);
 				if ((cp = strrchr (tmpbuf, '-')))
 					*cp = 0;
 				break;
 			case 'r':
 			case 'R':
-				strcpy (tmpbuf, User.ul_name);
+				t = add_text (tmpbuf, sizeof (tmpbuf), 0, User.ul_name);
 				break;
 			case 't':
 			case 'T':
@@ -124,43 +144,50 @@ static void expand_string (char *dest, char *src, int argc, char **argv)
 				{
 					/* ".." is not allowed */
 					if (strstr (argv[n], "..") == NULL)
-						strcpy (tmpbuf, argv[n]);
+						t = add_text (tmpbuf, sizeof (tmpbuf), 0, argv[n]);
 				}
 				else
-					strcpy (tmpbuf, def);
+					t = add_text (tmpbuf, sizeof (tmpbuf), 0, def);
 				break;
 			case '*':
-				tmpbuf[0] = '\0';
 				for (n = 1; n < argc; n++)
 				{
-					if (n > 0)
-						strcat (tmpbuf, " ");
+					t = add_text (tmpbuf, sizeof (tmpbuf), t, " ");
 
 					/* ".." is not allowed */
 					if (strstr (argv[n], "..") == NULL)
-						strcat (tmpbuf, argv[n]);
+						t = add_text (tmpbuf, sizeof (tmpbuf), t, argv[n]);
 				}
 				break;
+			case '\0':		/* "%" at the end of the alias */
+				skip = 0;
+				/* fall through */
 			default:
 				strcpy (tmpbuf, "%");
 				break;
 			}
-			if (isalpha (*p1))
+			if (t == -1)
+				return -1;
+			if (isalpha ((unsigned char) *p1))
 			{
-				if (isupper (*p1))
+				if (isupper ((unsigned char) *p1))
 					strupr (tmpbuf);
 				else
 					strlwr (tmpbuf);
 			}
-			strcpy (p2, tmpbuf);
-			p2 += strlen (tmpbuf);
+			if ((len = add_text (dest, size, len, tmpbuf)) == -1)
+				return -1;
 			p1 += skip;
 		}
 		else
-			*p2++ = *p1++;
+		{
+			if (len + 1 >= size)
+				return -1;
+			dest[len++] = *p1++;
+			dest[len] = '\0';
+		}
 	}
-	*p2 = 0;
-	return;
+	return len;
 }
 
 /* This function is straight from *NOS */
@@ -239,12 +266,13 @@ static char *parse_string (char *str)
 	return str;
 }
 
-int parse_args (char **argv, char *cmd)
+/* size: number of pointers in argv, the NULL at the end included */
+int parse_args_n (char **argv, int size, char *cmd)
 {
 	int ct = 0;
 	int quoted;
 
-	while (ct < 31)
+	while (ct < size - 1)
 	{
 		quoted = 0;
 		while (*cmd && isspace (*cmd))
@@ -274,13 +302,21 @@ int parse_args (char **argv, char *cmd)
 	return ct;
 }
 
+int parse_args (char **argv, char *cmd)
+{
+	return parse_args_n (argv, 32, cmd);
+}
+
 int cmdparse (struct cmd *list, char *cmdline)
 {
 	struct cmd *cmdp;
 	int argc;
 	int ret;
 	char *argv[32];
-	static char cmdbuf[1024];
+	/* One buffer per level: the words of an alias called by another one
+	 * are in the buffer of the first. */
+	char cmdbuf[CMDBUF_LEN];
+	static int depth = 0;
 
 	if ((argc = parse_args (argv, cmdline)) == 0 || *argv[0] == '#')
 		return 0;
@@ -302,11 +338,25 @@ int cmdparse (struct cmd *list, char *cmdline)
 	case CMD_INTERNAL:
 		return (*cmdp->function) (argc, argv);
 	case CMD_ALIAS:
-		expand_string (cmdbuf, cmdp->command, argc, argv);
+		/* F6BVP 2026-12-17: an alias that comes back to itself used
+		 * to go on until the stack was full. */
+		if (depth >= ALIAS_DEPTH)
+		{
+			node_msg (T("%s: this alias calls itself, see fpac.conf"), cmdp->name);
+			return 0;
+		}
+		if (expand_string (cmdbuf, sizeof (cmdbuf), cmdp->command, argc, argv) == -1)
+		{
+			node_msg (T("%s: command line too long"), cmdp->name);
+			return 0;
+		}
+		++depth;
 		ret = cmdparse (list, cmdbuf);
+		--depth;
 		if (ret == -1)
 		{
-			expand_string (cmdbuf, cmdp->command, argc, argv);
+			/* cmdparse() cut the line into words: build it again */
+			expand_string (cmdbuf, sizeof (cmdbuf), cmdp->command, argc, argv);
 			argc = parse_args (argv, cmdbuf);
 			return extcmd (cmdp, argv);
 		}
