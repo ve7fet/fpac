@@ -137,7 +137,7 @@ int extcmd(struct cmd *cmdp, char **argv)
 
 	User.state = STATE_EXTCMD;
 	User.dl_type = AF_UNSPEC;
-	strcpy(User.dl_name, cmdp->name);
+	snprintf(User.dl_name, sizeof(User.dl_name), "%s", cmdp->name);
 	strupr(User.dl_name);
 	update_user();
 

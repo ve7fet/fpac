@@ -611,7 +611,7 @@ static int connect_to(char *address[], int family, int escape, char *source,
 		struct sockaddr_in inet;
 	}
 	sockaddr;
-	char call[10], path[20], origin[80], *dest, *cp, *eol, *addr;
+	char call[10], path[20], origin[80], *dest, *cp, *eol, *addr, *service;
 	int ret;
 	unsigned retlen = sizeof(int);
 	int paclen;
@@ -816,7 +816,7 @@ static int connect_to(char *address[], int family, int escape, char *source,
 		snprintf(path, sizeof(path), "%s %s", nr_config_get_addr(NrPort), User.call);
 		if (ax25_aton(path, &sockaddr.ax25) == -1)
 		{
-			sprintf(path, "%s", nr_config_get_addr(NrPort));
+			snprintf(path, sizeof(path), "%s", nr_config_get_addr(NrPort));
 			ax25_aton(path, &sockaddr.ax25);
 		}
 		sockaddr.ax25.fsa_ax25.sax25_family = AF_NETROM;
@@ -831,9 +831,10 @@ static int connect_to(char *address[], int family, int escape, char *source,
 		if ((np = find_node(address[0], NULL)) == NULL)
 		{
 			node_msg(T("No such node"));
+			close(fd);
 			return -1;
 		}
-		strcpy(User.dl_name, print_node(np->alias, np->call));
+		snprintf(User.dl_name, sizeof(User.dl_name), "%s", print_node(np->alias, np->call));
 		if (ax25_aton(np->call, &sockaddr.ax25) == -1)
 		{
 			close(fd);
@@ -872,7 +873,7 @@ FSA*/
 			return -1;
 		}
 
-		sprintf(path, "%s %s", call, dest);
+		snprintf(path, sizeof(path), "%s %s", call, dest);
 
 		ax25_aton(path, &sockaddr.ax25);
 		sockaddr.ax25.fsa_ax25.sax25_family = AF_AX25;
@@ -942,29 +943,31 @@ FSA*/
 		sp = NULL;
 		if (address[1] == NULL)
 			sp = getservbyname("telnet", "tcp");
+		/* no port typed and no "telnet" in /etc/services: port 23 */
+		service = address[1] ? address[1] : "23";
 		if (sp == NULL)
-			sp = getservbyname(address[1], "tcp");
+			sp = getservbyname(service, "tcp");
 		if (sp == NULL)
-			sp = getservbyport(htons(atoi(address[1])), "tcp");
+			sp = getservbyport(htons(atoi(service)), "tcp");
 		if (sp != NULL)
 		{
 			sockaddr.inet.sin_port = sp->s_port;
 		}
-		else if (atoi(address[1]) != 0)
+		else if (atoi(service) != 0)
 		{
-			sockaddr.inet.sin_port = htons(atoi(address[1]));
+			sockaddr.inet.sin_port = htons(atoi(service));
 		}
 		else
 		{
-			node_msg(T("Unknown service %s"), address[1]);
+			node_msg(T("Unknown service %s"), service);
 			close(fd);
 			return -1;
 		}
 		strcpy(User.dl_name, inet_ntoa(sockaddr.inet.sin_addr));
 		if (sp != NULL)
-			strcpy(User.dl_port, sp->s_name);
+			snprintf(User.dl_port, sizeof(User.dl_port), "%s", sp->s_name);
 		else
-			sprintf(User.dl_port, "%d", ntohs(sockaddr.inet.sin_port));
+			snprintf(User.dl_port, sizeof(User.dl_port), "%d", ntohs(sockaddr.inet.sin_port));
 		addrlen = sizeof(struct sockaddr_in);
 		paclen = 1024;
 		eol = INET_EOL;
@@ -1516,7 +1519,7 @@ int do_connect(int argc, char **argv)
 			 * place (it null-terminates each token, so alias.path
 			 * itself is only good for this until then). */
 			node_msg("*** Alias %s -> %s", argv[1], alias.path);
-			argc = parse_args(argv + 1, alias.path) + 1;
+			argc = parse_args_n(argv + 1, 31, alias.path) + 1;
 		}
 
 		/* Check if its is a known port */
@@ -1621,7 +1624,8 @@ int do_connect(int argc, char **argv)
 		else if ((eff_argc == 2) && ((flx = find_dest(argv[1], NULL)) != NULL))
 		{						/* Check FlexNet */
 			k = 1;
-			strcpy(netromcall, argv[1]);
+			/* find_dest() compares 9 characters only */
+			snprintf(netromcall, sizeof(netromcall), "%s", argv[1]);
 			flgt = find_gateway(flx->addr, NULL);
 			if (flgt == NULL)
 			{
@@ -1632,15 +1636,15 @@ int do_connect(int argc, char **argv)
 /*			argv[k++] = ax25_config_get_name(flgt->dev); */
 			argv[k++] = flgt->dev;
 			argv[k++] = netromcall;
-		while ((k - 3) < AX25_MAX_DIGIS && flgt->digis[k - 3][0] != '\0')
+		while ((k - 2) < AX25_MAX_DIGIS && flgt->digis[k - 3][0] != '\0')
 			{
 				k++;
 				argv[k-1] = flgt->digis[(k) - 3];
 			}
 		if (strspn(argv[k-1], "0123456789") == strlen(argv[k-1])) {
-			strcpy(destaddr, argv[k-1]);
+			snprintf(destaddr, sizeof(destaddr), "%s", argv[k-1]);
 			argv[k-1] = flgt->call;
-			strcpy(argv[k], destaddr); 	
+			argv[k] = destaddr;
 			k++;
 		}
 		else {
