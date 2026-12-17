@@ -1,3 +1,11 @@
+fpac (next)
+
+	* fpacwpd: a BBS or a DX cluster listening on the ROSE address of
+	  the node gets its White Pages record, dated again every 7 days.
+	  It had one only if a connection under its callsign went through
+	  fpad, and lost it after 30 days: F1OYP-3 and F1OYP-1 were unknown
+	  to the other nodes (17/12/2026). Nothing to configure.
+
 fpac (4.2.3)
 
 	* fpacnode: the messages made from what the user typed are bounded.

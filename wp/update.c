@@ -123,4 +123,110 @@ void set_vector_when_nodirty(int client)
 			context[client]->adjacent->vector_when_nodirty = 1;
 	}
 }
- 
+
+/************************************************************************************
+* Local services (BBS, DX cluster...)
+************************************************************************************/
+
+/* F6BVP 2026-12-17: the node announced its own callsign only. A BBS or a
+ * DX cluster running beside it got a White Pages record by chance, when a
+ * connection under its callsign went through fpad, and lost it after
+ * WP_MAXAGE days: "c f1oyp-3" failed on every other node while F1OYP-3 was
+ * listening. The kernel knows these services: they listen on the ROSE
+ * address of the node. */
+
+/* Callsigns listening on our ROSE address in "file" (/proc/net/rose), the
+ * callsigns of the node and those of the daemons (WP, FPAD, ROUTE...) left
+ * out. Returns their number. */
+static int read_services(const cfg_t *cfg, const char *file, char list[][10], int max)
+{
+	char line[256], dest[16], dcall[16], src[16], scall[16];
+	FILE *fp;
+	int i, nb = 0;
+
+	if ((fp = fopen(file, "r")) == NULL)
+		return 0;
+	while (nb < max && fgets(line, sizeof(line), fp) != NULL) {
+		if (sscanf(line, "%15s %15s %15s %15s", dest, dcall, src, scall) != 4)
+			continue;
+		if (strcmp(dest, "*") != 0 || strcmp(src, cfg->fulladdr) != 0)
+			continue;
+		/* Refuses also "??????-?" and the names without a digit */
+		if (strlen(scall) > 9 || wp_check_call(scall) != 0)
+			continue;
+		if (callsign_eq(scall, cfg->callsign) ||
+		    callsign_eq(scall, cfg->alt_callsign) ||
+		    callsign_eq(scall, cfg->trt_callsign))
+			continue;
+		for (i = 0; i < nb && !callsign_eq(list[i], scall); i++)
+			;
+		if (i == nb)
+			strcpy(list[nb++], scall);
+	}
+	fclose(fp);
+	return nb;
+}
+
+/* Does the record of a local service have to be written (again) ? */
+static int service_is_due(const wp_t *old, const wp_t *new)
+{
+	long age = (long)(new->date - old->date);
+
+	/* Removed by a sysop: leave it so for a while. Removed by wpmaint:
+	 * its date is WP_MAXAGE days old, it comes back at once. */
+	if (old->is_deleted)
+		return age >= WP_SELF_REANNOUNCE_PERIOD;
+	if (old->is_node)
+		return 0;	/* belongs to that node */
+	/* Same callsign seen elsewhere: not at once, two nodes with the same
+	 * service would take the record from each other at every scan */
+	if (old->address.srose_ndigis != 0 ||
+	    memcmp(&old->address.srose_addr, &new->address.srose_addr, sizeof(rose_address)) != 0)
+		return age >= WP_SERVICE_MOVE_DELAY;
+	return age >= WP_SELF_REANNOUNCE_PERIOD;
+}
+
+/* Give a user record to each local service, and date it again before it gets
+ * too old. A service must be there at two scans in a row: a socket that is
+ * about to call out looks like a listening one for a moment. */
+void announce_services(const cfg_t *cfg, const char *file, time_t now)
+{
+	static char seen[WP_MAX_SERVICES][10];
+	static int nb_seen = 0;
+	char list[WP_MAX_SERVICES][10];
+	wp_t wp, old;
+	int i, j, nb, rc;
+
+	nb = read_services(cfg, file, list, WP_MAX_SERVICES);
+	for (i = 0; i < nb; i++) {
+		for (j = 0; j < nb_seen && !callsign_eq(seen[j], list[i]); j++)
+			;
+		if (j == nb_seen)
+			continue;
+
+		memset(&wp, 0, sizeof(wp));
+		wp.date = now;
+		wp.address.srose_family = AF_ROSE;
+		if (ax25_aton_entry(list[i], wp.address.srose_call.ax25_call) != 0 ||
+		    rose_aton(cfg->fulladdr, wp.address.srose_addr.rose_addr) != 0)
+			continue;
+		if (db_get(&wp.address.srose_call, &old) == 0) {
+			if (!service_is_due(&old, &wp))
+				continue;
+			if (!old.is_node) {
+				memcpy(wp.name, old.name, sizeof(wp.name));
+				memcpy(wp.city, old.city, sizeof(wp.city));
+				memcpy(wp.locator, old.locator, sizeof(wp.locator));
+			}
+		}
+		rc = db_set(&wp, 1);
+		if (rc >= 0) {
+			syslog(LOG_INFO, "Local service %s @ %s announced", list[i], cfg->fulladdr);
+			broadcast_dirty(rc, -1);
+		}
+		else
+			syslog(LOG_WARNING, "Local service %s: db_set failed (%d)", list[i], rc);
+	}
+	memcpy(seen, list, nb * sizeof(list[0]));
+	nb_seen = nb;
+}

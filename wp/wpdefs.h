@@ -72,6 +72,12 @@ struct wp_adjacent {
  * because nothing forced a rewrite since the last daemon restart. */
 #define WP_SELF_REANNOUNCE_PERIOD	(7L*24L*3600L)	/* Re-date our own record every 7 days */
 
+/* Local services (BBS, DX cluster) listening on our ROSE address, see
+ * announce_services() */
+#define WP_SERVICE_SCAN_PERIOD	(2*60)	/* Look for them every 2 minutes */
+#define WP_SERVICE_MOVE_DELAY	(24L*3600L)	/* Record seen elsewhere: wait before taking it back */
+#define WP_MAX_SERVICES		32
+
 /* #define WP_API_TIMEOUT	10	Timeout for access to wp server */
 #define PROC_RS_FILE		"/proc/net/rose"
 

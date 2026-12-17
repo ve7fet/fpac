@@ -835,6 +835,7 @@ static void poll_adjacents(void)
 {
 	struct wp_adjacent *wpa;
 	static time_t next_self_announce = 0;
+	static time_t next_service_scan = 0;
 	time_t mytime;
 
 	mytime = time(NULL);
@@ -844,6 +845,11 @@ static void poll_adjacents(void)
 	else if (mytime >= next_self_announce) {
 		reannounce_self(mytime);
 		next_self_announce = mytime + WP_SELF_REANNOUNCE_PERIOD;
+	}
+
+	if (!wp_passive && mytime >= next_service_scan) {
+		announce_services(&cfg, PROC_RS_FILE, mytime);
+		next_service_scan = mytime + WP_SERVICE_SCAN_PERIOD;
 	}
 	
 	for (wpa=wp_adjacent_list; wpa; wpa=wpa->next) {
