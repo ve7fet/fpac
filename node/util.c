@@ -17,14 +17,14 @@
 #include "io.h"
 #include "node.h"
 
-static char buf[256];
+static char buf[1024];
 
 void node_msg(const char *fmt, ...)
 {
 	va_list args;
 	
 	va_start(args, fmt);
-	vsprintf(buf, fmt, args);
+	vsnprintf(buf, sizeof(buf), fmt, args);
 	va_end(args);
 	tprintf("%s\n", buf);
 }
@@ -34,24 +34,20 @@ void node_perror(char *str, int err)
 	int oldmode;
 
 	oldmode = set_eolmode(User.fd, EOLMODE_TEXT);
-	buf[0] = 0;
-	if (str)
-		strcpy(buf, str);
-	if (str && err != -1)
-		strcat(buf, ": ");
-	if (err != -1)
-		strcat(buf, strerror(err));
+	snprintf(buf, sizeof(buf), "%s%s%s", str ? str : "",
+		 (str && err != -1) ? ": " : "",
+		 (err != -1) ? strerror(err) : "");
 	tprintf("%s} %s\n", NodeId, buf);
 	usflush(User.fd);
 	set_eolmode(User.fd, oldmode);
-	fpaclog(LOGLVL_ERROR, buf);
+	fpaclog(LOGLVL_ERROR, "%s", buf);
 }
 
 char *print_node(const char *alias, const char *call)
 {
 	static char node[17];
 
-	sprintf(node, "%6s%c%s",
+	snprintf(node, sizeof(node), "%6s%c%s",
 		!strcmp(alias, "*") ? "" : alias,
 		!strcmp(alias, "*") ? ' ' : ':',
 		call);
