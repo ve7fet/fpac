@@ -178,6 +178,9 @@ static int service_is_due(const wp_t *old, const wp_t *new)
 		return age >= WP_SELF_REANNOUNCE_PERIOD;
 	if (old->is_node)
 		return 0;	/* belongs to that node */
+	/* Written by the first version of this code with AF_ROSE in it */
+	if (old->address.srose_family != 0)
+		return 1;
 	/* Same callsign seen elsewhere: not at once, two nodes with the same
 	 * service would take the record from each other at every scan */
 	if (old->address.srose_ndigis != 0 ||
@@ -206,7 +209,9 @@ void announce_services(const cfg_t *cfg, const char *file, time_t now)
 
 		memset(&wp, 0, sizeof(wp));
 		wp.date = now;
-		wp.address.srose_family = AF_ROSE;
+		/* srose_family stays 0, as in every record that came over the
+		 * wire: the whole address enters the vector CRC, and AF_ROSE
+		 * here made the vectors of the neighbours differ for good */
 		if (ax25_aton_entry(list[i], wp.address.srose_call.ax25_call) != 0 ||
 		    rose_aton(cfg->fulladdr, wp.address.srose_addr.rose_addr) != 0)
 			continue;
