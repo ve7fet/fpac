@@ -424,7 +424,14 @@ static void rose_read_handler(int s)
 			close_client(s, 0);
 			return;
 		  }
-		  if (rc >= 0) {
+		  /* F6BVP 2026-12-21: a user record set again unchanged (only its
+		   * date differs) is left as it is and not broadcast: answer OK.
+		   * Answering WP_SET_ERROR made fpad log "wp_set() error" at each
+		   * connection of such a user (VK7RAK-1 every 15 min at VK7HDM). */
+		  if (rc == DB_SET_UNCHANGED) {
+			  pdu.data.status = WP_OK;
+		  }
+		  else if (rc >= 0) {
 			  pdu.data.status = WP_OK;
 /*			  if (verbose) syslog(LOG_INFO, "rose_read_handler() wp_type_set status WP_OK %d", pdu.data.status);*/
 			  /* Broadcast this new record */

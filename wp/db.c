@@ -650,7 +650,7 @@ int db_set(wp_t * wp, int force)
 			mywp = *wp;
 			mywp.date = db_records[index].date;
 			if (memcmp(&db_records[index], &mywp, sizeof(mywp)) == 0)
-				return -1;
+				return DB_SET_UNCHANGED;
 		}
 		db_records[index] = *wp;
 	}
