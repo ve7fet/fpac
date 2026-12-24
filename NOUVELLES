@@ -13,6 +13,9 @@ FPAC 4.2.3 — fpacnode et yapp plus sûrs
     reconnecte avec la même adresse : fpad n'écrit plus « wp_set()
     error » pour elle.
 
+  * Nouvelle ligne facultative dans fpac.conf, « SysopName = ... » :
+    la commande Status affiche le nom du sysop.
+
   * Aucun fichier de configuration n'est à modifier.
 
 FPAC 4.2.2 — correctif de fpacrtd, fpac-node-setup en français

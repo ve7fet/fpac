@@ -59,6 +59,7 @@ enum conf_kw
 	NOWP,
 	INETADDR,
 	LANGUAGE,
+	SYSOPNAME,
 	END
 };
 
@@ -98,6 +99,7 @@ kw_t kw[] =
 	{ "nowp", NOWP },
 	{ "inetaddr", INETADDR },
 	{ "language", LANGUAGE },
+	{ "sysopname", SYSOPNAME },
 	{ "end", END },
 	{ "", -1}	/* End of the table */
 };
@@ -645,6 +647,9 @@ int open_cfg(cfg_t *cfg, FILE *fptr, int first)
 				break;
 			case LANGUAGE:	/* F6BVP 2026-09-19: en | fr | auto */
 				strcpy_n(cfg->language, value, sizeof(cfg->language));
+				break;
+			case SYSOPNAME:	/* not "Sysop", which opens the block of sysop commands */
+				strcpy_n(cfg->sysop_name, value, sizeof(cfg->sysop_name));
 				break;
 			case CALLSIGN: /* this is the L3call of the node */
 				strcpy_n(cfg->callsign, value, sizeof(cfg->callsign));

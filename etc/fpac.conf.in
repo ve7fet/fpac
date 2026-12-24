@@ -24,6 +24,8 @@ City      = La Garennes Colombes
 State     = 75017
 Country   = France
 Locator   = JN18CV
+# Name of the sysop, shown by the Status command (optional, 39 characters)
+#SysopName = Bernard F6BVP
 UserPort  = *
 DefPort   = 1
 # End of Node Information

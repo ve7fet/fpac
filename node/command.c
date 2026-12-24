@@ -3672,7 +3672,10 @@ int do_status(int argc, char **argv)
 		tprintf("City             : %s\n", cfg.city);
 		tprintf("Zip - State      : %s\n", cfg.state);
 		tprintf("Country          : %s\n", cfg.country);
-		tprintf("Locator          : %s\n\n", cfg.locator);
+		tprintf("Locator          : %s\n", cfg.locator);
+			if (cfg.sysop_name[0] != '\0')
+				tprintf("Sysop            : %s\n", cfg.sysop_name);
+		tprintf("\n");
 		tprintf("Operating system : %s%s %s (%s)%s\n", NodeColors.adresse, name.sysname,
 				name.release, name.machine,ResetColor);
 		tprintf("FPAC version     : %s%s %s(built %s %s)%s\n", NodeColors.version, VERSION, NodeColors.node, __DATE__, __TIME__, ResetColor);
@@ -3694,7 +3697,10 @@ int do_status(int argc, char **argv)
 		tprintf("City             : %s\n", cfg.city);
 		tprintf("Zip - State      : %s\n", cfg.state);
 		tprintf("Country          : %s\n", cfg.country);
-		tprintf("Locator          : %s\n\n", cfg.locator);
+		tprintf("Locator          : %s\n", cfg.locator);
+			if (cfg.sysop_name[0] != '\0')
+				tprintf("Sysop            : %s\n", cfg.sysop_name);
+		tprintf("\n");
 		tprintf("Operating system : %s %s (%s)\n", name.sysname,
 				name.release, name.machine);
 		tprintf("FPAC version     : %s (built %s %s)\n",VERSION, __DATE__, __TIME__);

@@ -125,6 +125,7 @@ typedef struct
 	char	password[256];	/* Password */
 	char	option[20];		/* Champ option */
 	char	language[8];		/* Language of the user messages: en, fr or auto */
+	char	sysop_name[40];		/* Name of the sysop, shown by the Status command */
 	node_t	*node;			/* Head of the adjacent nodes list */
 	alias_t	*alias;			/* Head of the alias callsigns list */
 	luser_t	*luser;			/* Head of users list */

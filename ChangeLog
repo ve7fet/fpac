@@ -43,6 +43,10 @@ fpac (4.2.3)
 	* fpac.routes example: explain the order of several routes to the
 	  same address (the last line is the main one).
 
+	* fpac.conf: new optional keyword SysopName. When it is set, the
+	  Status command of fpacnode and fpaccfg show a Sysop line. Older
+	  versions ignore it. fpac.conf(5) and the example describe it.
+
 	* configure.ac: version 4.2.3.
 
 fpac (4.2.2)

@@ -49,6 +49,11 @@ fpac (4.2.3)
 	* exemple fpac.routes : explique l'ordre de plusieurs routes vers
 	  la même adresse (la dernière ligne est la voie principale).
 
+	* fpac.conf : nouveau mot-clé facultatif SysopName. Quand il est
+	  rempli, la commande Status de fpacnode et fpaccfg affichent une
+	  ligne Sysop. Les versions antérieures l'ignorent. fpac.conf(5)
+	  et le fichier exemple le décrivent.
+
 	* configure.ac : version 4.2.3.
 
 fpac (4.2.2)

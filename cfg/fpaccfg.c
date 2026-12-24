@@ -59,6 +59,8 @@ int main(int ac, char **av)
 	printf("State      : %s\n", cfg.state);
 	printf("Country    : %s\n", cfg.country);
 	printf("Locator    : %s\n", cfg.locator);
+	if (cfg.sysop_name[0] != '\0')
+		printf("Sysop      : %s\n", cfg.sysop_name);
 
 	if (cfg.port)
 	{
