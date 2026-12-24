@@ -54,6 +54,8 @@ fpac (4.2.3)
 	  ligne Sysop. Les versions antérieures l'ignorent. fpac.conf(5)
 	  et le fichier exemple le décrivent.
 
+	* fpac.conf : une valeur qui finit par une lettre accentuée la garde.
+
 	* configure.ac : version 4.2.3.
 
 fpac (4.2.2)

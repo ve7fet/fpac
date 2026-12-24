@@ -47,6 +47,8 @@ fpac (4.2.3)
 	  Status command of fpacnode and fpaccfg show a Sysop line. Older
 	  versions ignore it. fpac.conf(5) and the example describe it.
 
+	* fpac.conf: a value that ends with an accented letter keeps it.
+
 	* configure.ac: version 4.2.3.
 
 fpac (4.2.2)

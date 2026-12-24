@@ -241,12 +241,14 @@ static char *strclean(char *str)
 {
 	int len;
 
-	while (isspace(*str))
+	while (isspace((unsigned char)*str))
 		++str;
 
 	len = strlen(str);
 
-	while ((len > 0) && (!isgraph(str[len-1])))
+	/* Only blanks and control characters: isgraph() also removed the bytes
+	 * of an accented letter in UTF-8 ("SysopName = André" gave "Andr") */
+	while ((len > 0) && (((unsigned char)str[len-1] <= ' ') || (str[len-1] == 0x7f)))
 	{
 		str[len-1] = '\0';
 		--len;
