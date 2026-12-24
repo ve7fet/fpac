@@ -49,6 +49,19 @@ fpac (4.2.3)
 
 	* fpac.conf: a value that ends with an accented letter keeps it.
 
+	* fpac-node-setup: a dialogue that is interrupted (Ctrl-C, lost
+	  session, "no" at the last question) keeps the answers in
+	  /root/.fpac-node-setup.draft, readable by root only, and goes on
+	  at the next run. The file is removed once the node is written.
+
+	* fpac-node-setup: the city, without which FPAC does not start, is
+	  required. The characters & | \ in a city or a password no longer
+	  damage fpac.conf. An answer too long for its field is refused.
+	  In an answers file, a value between "" may hold a #.
+
+	* fpac-node-setup: new question, the name of the sysop (SYSOPNAME
+	  in an answers file), written as SysopName in fpac.conf.
+
 	* configure.ac: version 4.2.3.
 
 fpac (4.2.2)

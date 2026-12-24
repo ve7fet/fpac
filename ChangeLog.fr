@@ -56,6 +56,20 @@ fpac (4.2.3)
 
 	* fpac.conf : une valeur qui finit par une lettre accentuée la garde.
 
+	* fpac-node-setup : une saisie interrompue (Ctrl-C, session perdue,
+	  « non » à la dernière question) garde les réponses dans
+	  /root/.fpac-node-setup.draft, lisible par root seul, et continue
+	  au lancement suivant. Le fichier est effacé une fois le nœud écrit.
+
+	* fpac-node-setup : la ville, sans laquelle FPAC ne démarre pas, est
+	  obligatoire. Les caractères & | \ dans une ville ou un mot de
+	  passe n'abîment plus fpac.conf. Une réponse trop longue pour son
+	  champ est refusée. Dans un fichier de réponses, une valeur entre
+	  "" peut contenir un #.
+
+	* fpac-node-setup : nouvelle question, le nom du sysop (SYSOPNAME
+	  dans un fichier de réponses), écrit SysopName dans fpac.conf.
+
 	* configure.ac : version 4.2.3.
 
 fpac (4.2.2)

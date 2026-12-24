@@ -16,6 +16,9 @@ FPAC 4.2.3 — safer fpacnode and yapp
   * New optional line in fpac.conf, "SysopName = ...": the Status
     command shows the name of the sysop.
 
+  * fpac-node-setup keeps the answers of an interrupted dialogue,
+    requires the city, and asks for the name of the sysop.
+
   * No configuration file has to be changed.
 
 FPAC 4.2.2 — fpacrtd fix, fpac-node-setup in French and English

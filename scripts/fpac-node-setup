@@ -23,7 +23,7 @@
 # Bernard Pidoux F6BVP, November 2026. GPL like FPAC.
 
 set -euo pipefail
-VERSION="2026-12-12"
+VERSION="2026-12-24"
 ANSWERS=""; DEST=""; YES=0; LNG=${FPAC_LANG:-}
 while getopts "a:d:l:yh" o; do
 	case $o in
@@ -34,7 +34,8 @@ while getopts "a:d:l:yh" o; do
 	*) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
 	   cat <<'EOF'
 
-Answers file (one KEY=value per line, # for comments):
+Answers file (one KEY=value per line, # for comments; a value between "" may
+hold a #):
   L2CALL=F6BVP-6        callsign of the AX.25 port (level 2)
   L3CALL=F6BVP-7        ROSE callsign of the node (level 3)
   TRCALL=F6BVP-15       callsign used by the route tracer
@@ -43,7 +44,8 @@ Answers file (one KEY=value per line, # for comments):
   INETADDR=44.168.19.5  IP address the neighbours send to
   UDPPORT=10093         UDP port of ax25ipd on this node
   CITY=Paris  STATE=75017  COUNTRY=France  LOCATOR=JN18DV
-  PASSWORD=...          sysop password of fpacnode (random if empty)
+  SYSOPNAME="Bernard F6BVP"  shown by the Status command (optional)
+  PASSWORD="..."        sysop password of fpacnode (random if empty)
   NETROM=yes            also a NET/ROM node
   NRCALL=F6BVP-14  NRALIAS=BVPN6
   ANNOUNCE=yes          announce the node (FpacAnnounce): a neighbour that accepts
@@ -81,14 +83,42 @@ UNIT=$ROOT/etc/systemd/system/fpac-node.service
 # ---------------------------------------------------------------- answers
 declare -A A
 NEIGH=()
+trim() { R=${1#"${1%%[![:space:]]*}"}; R=${R%"${R##*[![:space:]]}"}; }	# result in R
+load() {	# read an answers file
+	local l k v
+	while IFS= read -r l || [ -n "$l" ]; do
+		[[ $l =~ ^[[:space:]]*(#|$) ]] && continue
+		k=${l%%=*}; k=${k//[[:space:]]/}; trim "${l#*=}"; v=$R
+		if [[ $v =~ ^\"(.*)\"[[:space:]]*(#.*)?$ ]]; then trim "${BASH_REMATCH[1]}"; else trim "${v%%#*}"; fi
+		if [[ $k == NEIGHBOUR* ]]; then NEIGH+=("$R"); elif [ -n "$k" ]; then A[$k]=$R; fi
+	done < "$1"
+}
+# The answers typed so far are kept, readable by root only: a dialogue that is
+# interrupted goes on where it stopped.
+DRAFT=${ROOT:-/root}/.fpac-node-setup.draft
+save_draft() (
+	umask 077; i=0
+	rm -f "$DRAFT.new"
+	{
+		for k in "${!A[@]}"; do echo "$k=\"${A[$k]}\""; done
+		for n in ${NEIGH[@]+"${NEIGH[@]}"}; do i=$((i + 1)); echo "NEIGHBOUR$i=\"$n\""; done
+	} > "$DRAFT.new" 2>/dev/null && mv -f "$DRAFT.new" "$DRAFT" || true
+)
+stopped() {
+	echo
+	[ -e "$DRAFT" ] && m "Vos réponses sont gardées : relancez fpac-node-setup pour continuer." "Your answers are kept: run fpac-node-setup again to go on."
+	die "saisie interrompue, rien n'est écrit" "input closed, nothing written"
+}
 if [ -n "$ANSWERS" ]; then
 	[ -r "$ANSWERS" ] || die "lecture impossible : $ANSWERS" "cannot read $ANSWERS"
-	while IFS= read -r l; do
-		l=${l%%#*}; [[ $l =~ ^[[:space:]]*$ ]] && continue
-		k=${l%%=*}; v=${l#*=}; k=${k//[[:space:]]/}
-		v=${v#\"}; v=${v%\"}; v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}
-		if [[ $k == NEIGHBOUR* ]]; then NEIGH+=("$v"); else A[$k]=$v; fi
-	done < "$ANSWERS"
+	load "$ANSWERS"
+else
+	mkdir -p "$(dirname "$DRAFT")"
+	trap stopped INT
+	if [ -s "$DRAFT" ]; then
+		read -r -p "$(m "Reprendre les réponses de la saisie interrompue le" "Go on with the answers of the dialogue stopped on") $(date -r "$DRAFT" '+%Y-%m-%d %H:%M') ? $(m "[O/n]" "[Y/n]") " r < /dev/tty || stopped
+		if [[ $r =~ ^[nN] ]]; then rm -f "$DRAFT"; else load "$DRAFT"; fi
+	fi
 fi
 
 up() { echo "$1" | tr a-z A-Z; }
@@ -102,13 +132,19 @@ alias_ok()   { [[ $(up "$1") =~ ^[A-Z0-9]{1,6}$ ]]; }
 host_ok()    { [[ $1 =~ ^[A-Za-z0-9._:-]+$ ]]; }
 yesno_ok()   { [[ $1 =~ ^([yY]([eE][sS])?|[oO]([uU][iI])?|[nN]([oO][nN]?)?)$ ]]; }
 any_ok()     { :; }
+# Lengths of the fields of fpac.conf, in bytes: an accented letter counts for two
+bytes()      { local LC_ALL=C; echo ${#1}; }
+city_ok()    { [ -n "$1" ] && [ "$(bytes "$1")" -le 21 ]; }
+text_ok()    { [ "$(bytes "$1")" -le 21 ]; }
+name_ok()    { [ "$(bytes "$1")" -le 39 ]; }
+pass_ok()    { [ "$(bytes "$1")" -le 200 ] && [[ $1 != *[[:cntrl:]]* ]]; }
 yesno()      { if [[ $1 =~ ^[yYoO] ]]; then echo yes; else echo no; fi; }
 CALLHELP=$(m "indicatif, avec un SSID de 0 à 15 : F1ABC-8" "callsign, with an SSID from 0 to 15: F1ABC-8")
 
 typed() {	# typed "question" default check "what is expected": answer in R
 	while :; do
-		read -r -p "$1${2:+ [$2]} : " R < /dev/tty || die "saisie interrompue, rien n'est écrit" "input closed, nothing written"
-		R=${R#"${R%%[![:space:]]*}"}; R=${R%"${R##*[![:space:]]}"}
+		read -r -p "$1${2:+ [$2]} : " R < /dev/tty || stopped
+		trim "$R"
 		R=${R:-$2}
 		$3 "$R" && return 0
 		echo "    -> $(m "attendu" "expected") : $4"
@@ -120,6 +156,7 @@ ask() {	# ask KEY "french" "english" default check "what is expected"
 	if [ -n "$ANSWERS" ]; then A[$k]=${4:-}; return 0; fi
 	typed "$(m "$2" "$3")" "${4:-}" "${5:-any_ok}" "${6:-}"
 	A[$k]=$R
+	save_draft
 }
 
 ipguess=$(ip -4 route get 44.0.0.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' || true)
@@ -132,11 +169,13 @@ ask DNIC "DNIC (4 chiffres, 2080 = France)" "DNIC (4 digits, 2080 = France)" 208
 ask ADDRESS "Adresse ROSE (6 chiffres)" "ROSE address (6 digits)" "" address_ok "$(m "6 chiffres" "6 digits")"
 ask INETADDR "Adresse IP où les voisins enverront leurs trames" "IP address the neighbours will send to" "$ipguess" host_ok "$(m "adresse IP ou nom de machine" "IP address or host name")"
 ask UDPPORT "Port UDP d'ax25ipd sur ce nœud" "UDP port of ax25ipd on this node" 10093 port_ok "$(m "un nombre de 1 à 65535" "a number from 1 to 65535")"
-ask CITY "Ville" "City"
-ask STATE "Code postal ou région" "State or postcode"
-ask COUNTRY "Pays" "Country" France
+LENHELP=$(m "21 caractères au plus, une lettre accentuée compte pour deux" "21 characters at most, an accented letter counts for two")
+ask CITY "Ville" "City" "" city_ok "$(m "un nom, $LENHELP" "a name, $LENHELP")"
+ask STATE "Code postal ou région" "State or postcode" "" text_ok "$LENHELP"
+ask COUNTRY "Pays" "Country" France text_ok "$LENHELP"
 ask LOCATOR "Locator, ex. JN18DV" "Maidenhead locator, e.g. JN18DV" "" locator_ok "JN18DV"
-ask PASSWORD "Mot de passe sysop de fpacnode (vide = tiré au hasard)" "Sysop password of fpacnode (empty = random)"
+ask SYSOPNAME "Nom du sysop, affiché par la commande Status (facultatif), ex. Bernard F6BVP" "Name of the sysop, shown by the Status command (optional), e.g. Bernard F6BVP" "" name_ok "$(m "39 caractères au plus, une lettre accentuée compte pour deux" "39 characters at most, an accented letter counts for two")"
+ask PASSWORD "Mot de passe sysop de fpacnode (vide = tiré au hasard)" "Sysop password of fpacnode (empty = random)" "" pass_ok "$(m "200 caractères au plus" "200 characters at most")"
 [ -n "${A[PASSWORD]}" ] || A[PASSWORD]=$(tr -dc 'a-z0-9' < /dev/urandom 2>/dev/null | head -c 12 || true)
 ask NETROM "Le nœud est-il aussi un nœud NET/ROM (oui/non)" "Also a NET/ROM node (yes/no)" "$NN" yesno_ok "$YNHELP"
 A[NETROM]=$(yesno "${A[NETROM]}")
@@ -150,9 +189,10 @@ ask SERVICE "Installer le service fpac-node, qui démarre le nœud avec la machi
 A[SERVICE]=$(yesno "${A[SERVICE]}")
 
 end_or_call() { [ -z "$1" ] || call_ok "$1"; }
-if [ ${#NEIGH[@]} -eq 0 ] && [ -z "$ANSWERS" ]; then
+if [ -z "$ANSWERS" ]; then
 	m "== Voisins directs (demandez à leur sysop : indicatifs, adresse ROSE, IP, port UDP)" \
 	  "== Direct neighbours (ask their sysop: callsigns, ROSE address, IP, UDP port)"
+	for n in ${NEIGH[@]+"${NEIGH[@]}"}; do echo "  $(m "déjà saisi" "already given") : $n"; done
 	while :; do
 		typed "$(m "Indicatif AX.25 (niveau 2) du voisin (vide = terminé)" "Neighbour L2 callsign (empty = done)")" "" end_or_call "$CALLHELP"; n2=$R
 		if [ -z "$n2" ]; then
@@ -165,7 +205,7 @@ if [ ${#NEIGH[@]} -eq 0 ] && [ -z "$ANSWERS" ]; then
 		typed "$(m "  son adresse IP ou son nom de machine" "  its IP address or host name")" "" host_ok "$(m "adresse IP ou nom de machine" "IP address or host name")"; ni=$R
 		typed "$(m "  son port UDP" "  its UDP port")" 10093 port_ok "$(m "un nombre de 1 à 65535" "a number from 1 to 65535")"; np=$R
 		typed "$(m "  utilise-t-il fpacrtd, FPAC 4.2 ou plus (oui/non)" "  does it run fpacrtd, FPAC 4.2 or later (yes/no)")" "$YN" yesno_ok "$YNHELP"; nr=$(yesno "$R")
-		NEIGH+=("$n2 $n3 $nd $na $ni $np $nr")
+		NEIGH+=("$n2 $n3 $nd $na $ni $np $nr"); save_draft
 	done
 fi
 
@@ -176,6 +216,10 @@ dnic_ok "${A[DNIC]}" || die "DNIC : 4 chiffres attendus" "DNIC must have 4 digit
 address_ok "${A[ADDRESS]}" || die "ADDRESS : 6 chiffres attendus" "ADDRESS must have 6 digits"
 port_ok "${A[UDPPORT]}" || die "UDPPORT : un nombre de 1 à 65535 attendu" "UDPPORT must be a number from 1 to 65535"
 [ -n "${A[INETADDR]}" ] || die "INETADDR est vide" "INETADDR is empty"
+city_ok "${A[CITY]}" || die "CITY : un nom de 21 caractères au plus est obligatoire" "CITY: a name of 21 characters at most is required"
+text_ok "${A[STATE]}" && text_ok "${A[COUNTRY]}" || die "STATE et COUNTRY : 21 caractères au plus" "STATE and COUNTRY: 21 characters at most"
+name_ok "${A[SYSOPNAME]}" || die "SYSOPNAME : 39 caractères au plus" "SYSOPNAME: 39 characters at most"
+pass_ok "${A[PASSWORD]}" || die "PASSWORD : 200 caractères au plus" "PASSWORD: 200 characters at most"
 locator_ok "${A[LOCATOR]}" || die "locator incorrect « ${A[LOCATOR]} »" "bad locator '${A[LOCATOR]}'"
 if [ "${A[NETROM]}" = yes ]; then
 	A[NRCALL]=$(up "${A[NRCALL]}"); A[NRALIAS]=$(up "${A[NRALIAS]}")
@@ -198,8 +242,8 @@ echo
 m "Nœud ${A[L3CALL]} $FULL (port ${A[L2CALL]}), ${A[INETADDR]} udp ${A[UDPPORT]}, ${#NEIGH[@]} voisin(s)" \
   "Node ${A[L3CALL]} $FULL (port ${A[L2CALL]}), ${A[INETADDR]} udp ${A[UDPPORT]}, ${#NEIGH[@]} neighbour(s)"
 if [ $YES = 0 ] && [ -z "$ANSWERS" ]; then
-	read -r -p "$(m "Écrire la configuration (les fichiers déjà présents sont d'abord sauvegardés) ? [o/N]" "Write the configuration (files already there are saved first)? [y/N]") " r < /dev/tty
-	[[ $r =~ ^[yYoO] ]] || die "rien n'est écrit" "nothing written"
+	read -r -p "$(m "Écrire la configuration (les fichiers déjà présents sont d'abord sauvegardés) ? [o/N]" "Write the configuration (files already there are saved first)? [y/N]") " r < /dev/tty || stopped
+	[[ $r =~ ^[yYoO] ]] || die "rien n'est écrit ; vos réponses sont gardées dans $DRAFT" "nothing written; your answers are kept in $DRAFT"
 fi
 
 # ---------------------------------------------------------------- save
@@ -259,17 +303,23 @@ fi
 # fpac.conf: the example installed by FPAC, with the identity of this node
 TPL=$ETC/fpac.conf; [ -e "$SAVE/fpac.conf" ] && TPL=$SAVE/fpac.conf
 [ -e "$ETC/fpac.conf.dist" ] && TPL=$ETC/fpac.conf.dist
+val() { printf '%s' "$1" | sed 's/[\\&|]/\\&/g'; }	# text safe in s|..|..|
 if [ -e "$TPL" ]; then
 	sed -e "s|^L2call .*|L2call    = ${A[L2CALL]}|" -e "s|^L3call .*|L3call    = ${A[L3CALL]}|" \
 	    -e "s|^Trcall .*|Trcall    = ${A[TRCALL]}|" -e "s|^DNIC .*|DNIC      = ${A[DNIC]}|" \
 	    -e "s|^Address .*|Address   = ${A[ADDRESS]}|" -e "s|^Coverage .*|Coverage  =|" \
 	    -e "s|^InetPort .*|InetPort  = ${A[UDPPORT]}|" -e "s|^InetAddr .*|InetAddr  = ${A[INETADDR]}|" \
-	    -e "s|^Password .*|Password  = ${A[PASSWORD]}|" -e "s|^City .*|City      = ${A[CITY]}|" \
-	    -e "s|^State .*|State     = ${A[STATE]}|" -e "s|^Country .*|Country   = ${A[COUNTRY]}|" \
+	    -e "s|^Password .*|Password  = $(val "${A[PASSWORD]}")|" -e "s|^City .*|City      = $(val "${A[CITY]}")|" \
+	    -e "s|^State .*|State     = $(val "${A[STATE]}")|" -e "s|^Country .*|Country   = $(val "${A[COUNTRY]}")|" \
 	    -e "s|^Locator .*|Locator   = $(up "${A[LOCATOR]}")|" -e "s|^UserPort .*|UserPort  = axudp|" \
 	    -e "s|^DefPort .*|DefPort   = axudp|" -e "/^\(RouteAnnounce\|RouteLearn\|FpacAnnounce\) *=/d" \
 	    -e "s|^# End of Node Information|#\n# Dynamic ROSE routes (fpacrtd): announce and learn, no fixed route\nRouteAnnounce = yes\nRouteLearn    = all\n# Announce this node: a neighbour may accept it by itself\nFpacAnnounce  = ${A[ANNOUNCE]}\n# End of Node Information|" \
 	    "$TPL" > "$ETC/fpac.conf.new"
+	if [ -n "${A[SYSOPNAME]}" ]; then
+		l="SysopName = $(val "${A[SYSOPNAME]}")"
+		if grep -q '^#\{0,1\}SysopName *=' "$ETC/fpac.conf.new"; then sed -i "s|^#\{0,1\}SysopName *=.*|$l|" "$ETC/fpac.conf.new"
+		else sed -i "s|^Locator .*|&\n$l|" "$ETC/fpac.conf.new"; fi
+	fi
 	sed -i "1i # $STAMP" "$ETC/fpac.conf.new"
 	mv -f "$ETC/fpac.conf.new" "$ETC/fpac.conf"
 	grep -q '^RouteAnnounce' "$ETC/fpac.conf" || printf '\nRouteAnnounce = yes\nRouteLearn    = all\nFpacAnnounce  = %s\n' "${A[ANNOUNCE]}" >> "$ETC/fpac.conf"
@@ -402,6 +452,7 @@ MSG=$ETC/to-send-to-neighbours.txt
 } > "$MSG"
 
 # ---------------------------------------------------------------- report
+[ -n "$ANSWERS" ] || rm -f "$DRAFT"
 echo
 m "Écrit sous ${ROOT:-/} :" "Written under ${ROOT:-/}:"
 echo "  $ETC: $FILES"
