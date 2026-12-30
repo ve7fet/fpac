@@ -1,6 +1,6 @@
 # FPAC application protocols
 
-Draft 1, 3 December 2026.
+Draft 2, 30 December 2026.
 Bernard Pidoux, F6BVP.
 
 ## Status and scope
@@ -27,7 +27,7 @@ ROSE itself is described in a separate document, "ROSE packet layer: a
 descriptive specification"
 (<https://github.com/f6bvp/rose-spec>).
 
-The text describes FPAC 4.2 (tag `v4.2`), and it
+The text describes FPAC 4.2.3 and tells what changed since 4.2; it
 was checked against a 24-hour capture made on the FPAC node F6BVP-8 on 2
 and 3 December 2026.
 The design of the route exchange, with the reasons behind each rule, is
@@ -125,7 +125,7 @@ node.
 
 ### 3.4 What a node does with it
 
-What follows is the behaviour of FPAC 4.2, given so that the frames seen
+What follows is the behaviour of FPAC 4.2.2 and later, given so that the frames seen
 on the air make sense; it is not needed to decode them.
 
 - A known neighbour whose route exchange session is down is called at
@@ -141,7 +141,12 @@ on the air make sense; it is not needed to decode them.
   the sysop, belongs to another neighbour, or when too many nodes are
   already accepted provisionally (8).
 - A node accepted provisionally that ends three sessions in a row
-  before it answers is no longer called, and waits for the sysop.
+  before it answers is no longer called for one hour.
+  It is tried again when it is heard after that time, then after two
+  hours, four, and so on up to 24 hours, while it keeps refusing.
+  The sysop can accept it at once (`fpacrtd -a CALL`) or refuse it for
+  good (`fpacrtd -x CALL`).
+  Before 4.2.2 it was no longer called until the sysop accepted it.
 
 ## 4. Route exchange (FPACRT)
 
@@ -158,7 +163,16 @@ The route exchange runs on a ROSE call between two neighbouring nodes:
 
 The first call is made 30 seconds after `fpacrtd` starts.
 A call that fails is tried again after 1 minute, then 5 minutes, then
-every 30 minutes.
+every 30 minutes, or every 5 minutes while another neighbour announces
+that node, which is then alive.
+
+Since FPAC 4.2.2, a session counts only when the direct AX.25 link to
+the neighbour is open.
+When that link is down, the ROSE call can still reach the neighbour
+through another node: the nodes then use no route from that session and
+send no `R` or `W` line in it.
+The session is closed after one minute, then every 5 minutes, to call
+the neighbour over the direct link.
 
 ### 4.2 Messages
 
@@ -216,6 +230,9 @@ In short:
 - With `RouteNeighbours = yes`, a node also announces, at cost 1, the
   address of a direct neighbour whose link is open, even if that
   neighbour does not run `fpacrtd`.
+- Since FPAC 4.2.1, a neighbour that runs `fpacrtd` and is reached
+  through the route `fpacrtd` set for it is announced in the same way to
+  the other neighbours, without that keyword.
 - A route stays valid until the neighbour withdraws it (`W`), until
   three full tables in a row leave it out, or until the session ends.
 - A node that holds routes from a neighbour and has received no full
@@ -391,7 +408,7 @@ A node does not send the records it would itself ignore.
 
 ## Sources
 
-- FPAC 4.2: `route/fpacrtd.c` (FPAC/1 announcement and route
+- FPAC 4.2.3: `route/fpacrtd.c` (FPAC/1 announcement and route
   exchange), `lib/libwp.c` and `lib/wp.h` (White Pages messages),
   `wp/fpacwpd.c` and `wp/db.c` (White Pages server, vectors), and
   `doc/dynamic-routes.md`.

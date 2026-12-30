@@ -19,6 +19,14 @@ FPAC 4.2.3 — safer fpacnode and yapp
   * fpac-node-setup keeps the answers of an interrupted dialogue,
     requires the city, and asks for the name of the sysop.
 
+  * fpacshell bounds the answer to the password and its arguments.
+    "telnet <host>" without a port works on systems whose
+    /etc/services has no telnet line.
+
+  * doc/fpac-protocols.md (English and French) now describes what
+    fpacrtd does since 4.2.1 and 4.2.2: a node that did not answer is
+    tried again, and only the direct link to a neighbour counts.
+
   * No configuration file has to be changed.
 
 FPAC 4.2.2 — fpacrtd fix, fpac-node-setup in French and English

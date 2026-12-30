@@ -70,6 +70,12 @@ fpac (4.2.3)
 	* fpac-node-setup : nouvelle question, le nom du sysop (SYSOPNAME
 	  dans un fichier de réponses), écrit SysopName dans fpac.conf.
 
+	* doc/fpac-protocols.md, anglais et français : ce que fait fpacrtd
+	  depuis la 4.2.1 et la 4.2.2 (un nœud qui a refusé est essayé de
+	  nouveau après une heure, une session qui ne passe pas par le lien
+	  direct ne compte pas, un voisin joint par sa propre route est
+	  annoncé).
+
 	* configure.ac : version 4.2.3.
 
 fpac (4.2.2)

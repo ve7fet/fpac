@@ -19,6 +19,15 @@ FPAC 4.2.3 — fpacnode et yapp plus sûrs
   * fpac-node-setup garde les réponses d'une saisie interrompue,
     exige la ville et demande le nom du sysop.
 
+  * fpacshell limite la réponse au mot de passe et ses arguments.
+    « telnet <machine> » sans port fonctionne sur les systèmes dont
+    /etc/services n'a pas de ligne telnet.
+
+  * doc/fpac-protocols.fr.md (et sa version anglaise) décrit
+    maintenant ce que fait fpacrtd depuis la 4.2.1 et la 4.2.2 : un
+    nœud qui n'a pas répondu est essayé de nouveau, et seul compte le
+    lien direct vers un voisin.
+
   * Aucun fichier de configuration n'est à modifier.
 
 FPAC 4.2.2 — correctif de fpacrtd, fpac-node-setup en français

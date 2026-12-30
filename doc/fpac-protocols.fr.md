@@ -1,6 +1,6 @@
 # Protocoles des applications FPAC
 
-Brouillon 1, 3 décembre 2026.
+Brouillon 2, 30 décembre 2026.
 Bernard Pidoux, F6BVP.
 Traduction française du texte anglais « FPAC application protocols » ;
 en cas de doute, le texte anglais fait foi.
@@ -30,7 +30,7 @@ ROSE lui-même est décrit dans un document séparé, « Couche paquet de
 ROSE : une spécification descriptive »
 (<https://f6bvp.org/rose-spec-fr.html>).
 
-Le texte décrit FPAC 4.2 (étiquette `v4.2`), et
+Le texte décrit FPAC 4.2.3 et dit ce qui a changé depuis la 4.2 ;
 il a été vérifié sur une capture de 24 heures faite sur le nœud FPAC
 F6BVP-8 les 2 et 3 décembre 2026.
 La conception de l'échange des routes, avec les raisons de chaque règle,
@@ -131,7 +131,7 @@ minutes pour chaque nœud.
 
 ### 3.4 Ce qu'un nœud en fait
 
-Ce qui suit est le comportement de FPAC 4.2, donné pour que les trames
+Ce qui suit est le comportement de FPAC 4.2.2 et suivantes, donné pour que les trames
 vues sur l'air aient un sens ; il n'est pas nécessaire pour les décoder.
 
 - Un voisin connu dont la session d'échange des routes est coupée est
@@ -148,7 +148,14 @@ vues sur l'air aient un sens ; il n'est pas nécessaire pour les décoder.
   par l'opérateur, appartient à un autre voisin, ou quand trop de nœuds
   sont déjà acceptés à titre provisoire (8).
 - Un nœud accepté à titre provisoire qui termine trois sessions de suite
-  avant d'avoir répondu n'est plus appelé, et attend l'opérateur.
+  avant d'avoir répondu n'est plus appelé pendant une heure.
+  Il est essayé de nouveau quand il est entendu après ce délai, puis
+  après deux heures, quatre, et ainsi de suite jusqu'à 24 heures, tant
+  qu'il refuse.
+  L'opérateur peut l'accepter tout de suite (`fpacrtd -a INDICATIF`) ou
+  le refuser pour de bon (`fpacrtd -x INDICATIF`).
+  Avant la 4.2.2, il n'était plus appelé jusqu'à ce que l'opérateur
+  l'accepte.
 
 ## 4. Échange des routes (FPACRT)
 
@@ -166,7 +173,16 @@ voisins :
 
 Le premier appel part 30 secondes après le démarrage de `fpacrtd`.
 Un appel qui échoue est retenté après 1 minute, puis 5 minutes, puis
-toutes les 30 minutes.
+toutes les 30 minutes, ou toutes les 5 minutes tant qu'un autre voisin
+annonce ce nœud, qui est donc en vie.
+
+Depuis FPAC 4.2.2, une session ne compte que si le lien AX.25 direct vers
+le voisin est ouvert.
+Quand ce lien est coupé, l'appel ROSE peut encore joindre le voisin par
+un autre nœud : les nœuds n'utilisent alors aucune route de cette session
+et n'y envoient aucune ligne `R` ou `W`.
+La session est fermée après une minute, puis toutes les 5 minutes, pour
+appeler le voisin par le lien direct.
 
 ### 4.2 Messages
 
@@ -229,6 +245,9 @@ En résumé :
 - Avec `RouteNeighbours = yes`, un nœud annonce aussi, au coût 1,
   l'adresse d'un voisin direct dont le lien est ouvert, même si ce
   voisin ne fait pas tourner `fpacrtd`.
+- Depuis FPAC 4.2.1, un voisin qui fait tourner `fpacrtd` et qui est
+  joint par la route que `fpacrtd` a posée pour lui est annoncé de la
+  même façon aux autres voisins, sans ce mot-clé.
 - Une route reste valable jusqu'à ce que le voisin la retire (`W`),
   jusqu'à ce que trois tables complètes de suite l'omettent, ou jusqu'à
   la fin de la session.
@@ -414,7 +433,7 @@ Un nœud n'envoie pas les fiches qu'il ignorerait lui-même.
 
 ## Sources
 
-- FPAC 4.2 : `route/fpacrtd.c` (annonce FPAC/1 et échange des
+- FPAC 4.2.3 : `route/fpacrtd.c` (annonce FPAC/1 et échange des
   routes), `lib/libwp.c` et `lib/wp.h` (messages des pages blanches),
   `wp/fpacwpd.c` et `wp/db.c` (serveur des pages blanches, vecteurs), et
   `doc/dynamic-routes.md`.
