@@ -36,7 +36,9 @@ An address is required. Use 44.128.0.1 if you do not require TCP/IP routing.
 The UDP port #(10093) from ax25ipd.conf. Used if you create a AxUDP port.
 .TP 10
 .BI "\ Password = " "sysop's passwd"
-This password will be used to correctly respond to the SYS challenge
+This password will be used to correctly respond to the SYS challenge,
+with the characters found at the 5 positions given or with the MD5 key.
+The password itself, sent in plain text, is refused
 .TP 10
 .BI "\ City = " Node-QTH
 The City location of the node
@@ -50,6 +52,12 @@ Country location
 .BI "\ Locater = "grid-sq
 The Maidenhead Grid Square locator - See
 http://f6fvy.free.fr/qthLocator/fullScreen.php or http://aprs.fi 
+.TP 10
+.BI "\ SysopName = " name
+Name of the sysop, shown by the Status command (39 characters at most,
+an accented letter counts for two).
+Optional: without it, Status shows no Sysop line. Not to be confused with
+Sysop, which begins the block of sysop commands.
 .TP 
 .BI "\ UserPort = " "user-ports
 List of port names, from axports designated as User ports.

@@ -165,8 +165,8 @@
   commands may be easily added. A second set of commands is added after
   the SYS (sysop) command is successfull.
 
-  Password to change to sys mode is either plain text, netrom or MD2/MD5
-  keys.
+  Password to change to sys mode is either netrom or MD5 keys. The
+  password itself, sent in plain text, is refused.
 
   Here are some examples of the node commands :
 
@@ -533,11 +533,15 @@
   mode.  This session is opened mostly for maintenance with root
   priviledges.
 
-  For safety reasons a password accepting plain text, NetRom key or
-  MD2/MD5 key is provided.
+  For safety reasons a password accepting a NetRom key or an MD5 key
+  is provided; the password in plain text is refused.
 
   fpacshell is run from the command or sysop section of the FPAC
   configuration file. See ``Sysop section''.
+
+  Warning: fpacshell is no longer enabled in the default fpac.conf: it
+  gives a root shell on the whole Linux system, and it needs the old
+  BSD ptys absent from current kernels ("Out of pty").
 
 
   2.4.  fpacstat
@@ -702,7 +706,7 @@
           CAT  = /bin/cat /tmp/%1
           YGET = /usr/sbin/yapp -u /tmp/%1
           YPUT = /usr/sbin/yapp -d /tmp/%1
-          SYSop= /usr/sbin/fpacshell
+          #SYSop= /usr/sbin/fpacshell
   end
 
   #
@@ -928,8 +932,9 @@
   The Sysop section adds extended commands to the main menu when the
   SYSop command has succeded. Generally, maintenance commands are added.
   Think that these commands will be executed with the root priviledges,
-  so avoid if possible destructive commands. The SYSop command is
-  redefined to allow running a LINUX shell via fpacshell.
+  so avoid if possible destructive commands. Redefining the SYSop
+  command to run a LINUX shell via fpacshell gives a root shell from
+  the radio: it is left commented out.
 
 
        #
@@ -943,7 +948,7 @@
                CAT  = /bin/cat /tmp/%1
                YGET = /usr/sbin/yapp -u /tmp/%1
                YPUT = /usr/sbin/yapp -d /tmp/%1
-               SYSop= /usr/sbin/fpacshell
+               #SYSop= /usr/sbin/fpacshell
        end
 
 
@@ -1225,7 +1230,7 @@
        #
 
        FRA 2080
-       ESP 2120
+       ESP 2140
 
 
 

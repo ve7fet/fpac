@@ -118,7 +118,8 @@ fpacnode has a built-in set of commands. They can be disabled or new
 commands may be easily added. A second set of commands is added
 after the SYS (sysop) command is successfull.
 <p>
-Password to change to sys mode is either plain text, netrom or MD2/MD5 keys.
+Password to change to sys mode is either netrom or MD5 keys. The password
+itself, sent in plain text, is refused.
 <p>
 Here are some examples of the node commands :
 <tscreen><verb>
@@ -397,10 +398,11 @@ F6FBB-10  24/07/98 13:59 => 2080 931502  Node JN03QL Roquettes
 <sect1>fpacshell
 <p>fpacshell opens a LINUX shell session to the user, normally in sysop mode.
 This session is opened mostly for maintenance with root priviledges.
-<p>For safety reasons a password accepting plain text, NetRom key or MD2/MD5
-key is provided.
+<p>For safety reasons a password accepting a NetRom key or an MD5 key is
+provided; the password in plain text is refused.
 <p>fpacshell is run from the command or sysop section of the FPAC configuration
 file. See <ref id="sysop-section" name="Sysop section">.
+<p>Warning: fpacshell is no longer enabled in the default fpac.conf: it gives a root shell on the whole Linux system, and it needs the old BSD ptys absent from current kernels ("Out of pty").
 
 <sect1>fpacstat
 <p>fpacstat is the statistics applications. It computes the traffic statistics
@@ -535,7 +537,7 @@ Sysop
         CAT  = /bin/cat /tmp/%1
         YGET = /usr/sbin/yapp -u /tmp/%1
         YPUT = /usr/sbin/yapp -d /tmp/%1
-        SYSop= /usr/sbin/fpacshell
+#       SYSop= /usr/sbin/fpacshell
 end
 
 #
@@ -728,8 +730,9 @@ pages database.
 <p>The Sysop section adds extended commands to the main menu when the SYSop
 command has succeded. Generally, maintenance commands are added. Think that
 these commands will be executed with the root priviledges, so avoid if 
-possible destructive commands. The SYSop command is redefined to allow
-running a LINUX shell via <bf/fpacshell/.
+possible destructive commands. Redefining the SYSop command to run a LINUX
+shell via <bf/fpacshell/ gives a root shell from the radio: it is left
+commented out.
 <tscreen><verb>
 #
 # Other SysOp commands
@@ -742,7 +745,7 @@ Sysop
         CAT  = /bin/cat /tmp/%1
         YGET = /usr/sbin/yapp -u /tmp/%1
         YPUT = /usr/sbin/yapp -d /tmp/%1
-        SYSop= /usr/sbin/fpacshell
+#       SYSop= /usr/sbin/fpacshell
 end
 </verb></tscreen>
 <sect1><heading>Application section
@@ -957,7 +960,7 @@ line is ignored.
 #
 
 FRA 2080
-ESP 2120
+ESP 2140
 
 </verb></tscreen>
 

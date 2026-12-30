@@ -464,13 +464,8 @@ int db_open(char *file, wp_t * wpnode)
 
 		/* Check database */
 		db_check();
-/* DEBUG F6BVP node record is systematicaly updated */
-		/* Update 1st record if necessary */
-/*		if (memcmp
-			((char *) wpnode + sizeof(time_t),
-			 (char *) &db_records[0] + sizeof(time_t),
-			 sizeof(wp_t) - sizeof(time_t)) != 0)
-*/		{
+		/* Our own node is the 1st record, always updated */
+		{
 			syslog(LOG_INFO, "Node information updated\n");
 			db_records[0] = *wpnode;
 		}
@@ -655,7 +650,7 @@ int db_set(wp_t * wp, int force)
 			mywp = *wp;
 			mywp.date = db_records[index].date;
 			if (memcmp(&db_records[index], &mywp, sizeof(mywp)) == 0)
-				return -1;
+				return DB_SET_UNCHANGED;
 		}
 		db_records[index] = *wp;
 	}
@@ -689,9 +684,53 @@ static int date_comp(const void *a, const void *b)
  * Dirty flags are set only for the first vector element
  */
 
+/*
+ * From vector version 0x112 on, a deleted record older than WP_OBSOLETE days
+ * is left out of the vectors. Such a record is neither sent nor accepted
+ * between nodes (see ancien() in libwp.c, same age rule), so when two nodes
+ * marked or erased it on different days their vectors differed and no
+ * exchange could ever settle it. A vector of an older version is computed
+ * as before, for a neighbour that does not know the new rule.
+ */
+/*
+ * F6BVP 2026-10-23: a record that is not deleted and is older than
+ * WP_MAXAGE days is neither sent nor accepted between servers either
+ * (fpacwpd.c). It is left out of the 0x112 vectors for the same reason.
+ */
+/*
+ * F6BVP 2026-12-06: the age is compared in seconds, the way the nightly
+ * "wpmaint -d 30" marks a record deleted (wp.date < now - 30 days).
+ * In whole days ("> WP_MAXAGE" after dividing by 86400) a record stayed
+ * live one more day: from 30 to 31 days old it still counted in the
+ * vectors of a node whose wpmaint had not run yet, while the node whose
+ * wpmaint had run already left it out as an old deleted record. The
+ * vectors of two nodes whose wpmaint run at different hours then
+ * differed every day until the later run (VK7HDM 16:00 UTC, F6BVP-8
+ * 02:00 UTC: three useless rounds an hour and a "Vectors still differ"
+ * line, 17:00-03:00 Paris time). Now a record is left out at the same
+ * second whatever its deleted flag, so marking it changes no vector.
+ */
+int db_stale_live(const wp_t * wp, time_t now)
+{
+	return (!wp->is_deleted && now - wp->date > WP_MAXAGE * 86400L);
+}
+
+static int vector_skips(const wp_t * wp, unsigned short version, time_t now)
+{
+	if (version < WP_VERSION)
+		return 0;
+	if (!wp->is_deleted)
+		return db_stale_live(wp, now);
+	/* WP_OBSOLETE < WP_MAXAGE: a record wpmaint has just marked deleted
+	 * stays out of the vectors, as it already was while still live. */
+	return ((now - wp->date) / 86400L > WP_OBSOLETE);
+}
+
 void db_compute_vector(int dirty, vector_t * vector)
 {
 	unsigned int *sorted_list;
+	int nb_record = 0;
+	time_t now = time(NULL);
 	int i, vec_index;
 	unsigned char crc_buf[4];
 	unsigned int treshold;
@@ -705,29 +744,30 @@ void db_compute_vector(int dirty, vector_t * vector)
 	memset(dirty_cnt, 0, sizeof(dirty_cnt));
 	memset(record_cnt, 0, sizeof(record_cnt));
 
-	sorted_list = calloc(db_header->nb_record, sizeof(*sorted_list));
+	sorted_list = calloc(db_header->nb_record + 1, sizeof(*sorted_list));
 	if (!sorted_list)
 		return;
 
 	for (i = 0; i < db_header->nb_record; i++)
 	{
-		sorted_list[i] = i;
+		if (!vector_skips(&db_records[i], vector->version, now))
+			sorted_list[nb_record++] = i;
 	}
 
 	/* Sort in date descending order */
 
-	qsort(sorted_list, db_header->nb_record, sizeof(*sorted_list), date_comp);
+	qsort(sorted_list, nb_record, sizeof(*sorted_list), date_comp);
 
 	/* Compute best parameters ? */
 
 	if (vector->date_base == 0)
 	{
-		if (db_header->nb_record > 0)
+		if (nb_record > 0)
 		{
 			vector->date_base = db_records[sorted_list[0]].date;
 			vector->interval =
 				1 + (vector->date_base -
-					 db_records[sorted_list[db_header->nb_record - 1]].date) /
+					 db_records[sorted_list[nb_record - 1]].date) /
 				(1 << WP_VECTOR_SIZE);
 		}
 		else
@@ -755,12 +795,11 @@ void db_compute_vector(int dirty, vector_t * vector)
 	treshold = vector->interval;
 	dirty_first = 0;
 
-/* DEBUG F6BVP */
 	if (verbose) syslog(LOG_INFO,"FPACWPD: compute_vector() threshold = %d", treshold) ;
 
-	for (i = 0; i <= db_header->nb_record; i++)
+	for (i = 0; i <= nb_record; i++)
 	{
-		int last_done = (i == db_header->nb_record);
+		int last_done = (i == nb_record);
 		int out_timeslot;
 
 		if (!last_done)
@@ -769,8 +808,6 @@ void db_compute_vector(int dirty, vector_t * vector)
 				((vector->date_base > db_records[sorted_list[i]].date)
 				 && (vector->date_base - db_records[sorted_list[i]].date >=
 					 treshold));
-/* DEBUG F6BVP 
-			if (verbose) syslog(LOG_INFO,"out_timeslot =%d", out_timeslot);*/
 		}
 
 		if (last_done || out_timeslot)
@@ -794,14 +831,10 @@ void db_compute_vector(int dirty, vector_t * vector)
 			dirty_first = i;
 			mycrc[vec_index] = crc;
 			vec_index++;
-/* DEBUG F6BVP 
-		if (verbose) syslog(LOG_INFO,"vec_index =%d ", vec_index)*/;
 			if (vec_index == (WP_VECTOR_SIZE - 1)) 
 				treshold = 0xFFFFFFFF;
 			else
 				treshold = treshold * 2;
-/* DEBUG F6BVP 
-		if (verbose) syslog(LOG_INFO,"i:%d Index = %d / %d threshold = %u / %u", i, vec_index, WP_VECTOR_SIZE, treshold, 0xFFFFFFFF);*/
 			
 			crc16_cumul(NULL, 0);
 			*(unsigned short *) crc_buf = htons(vector->seed);

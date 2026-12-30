@@ -11,6 +11,7 @@
 #include <sys/utsname.h>
 /*#include <sys/types.h>*/
 #include <dirent.h>
+#include <sys/wait.h>
 /*#include <sys/stat.h>*/
 #include <sys/ioctl.h>
 /*#include <sys/socket.h>*/
@@ -75,12 +76,50 @@ int wpcheck(void)
 
 /* prototypes anticipés */
 int do_hrd(int argc, char **argv);
+int do_doc(int argc, char **argv);
 int do_rs_neigh(int argc, char **argv);
 int do_rs_nodes(int argc, char **argv);
 int do_rose_ckt(int argc, char **argv);
 int do_stat_heure(int argc, char **argv);
 int do_stat_jour(int argc, char **argv);
 int do_dnic(int argc, char **argv);
+int do_hnodes(int argc, char **argv);
+/*
+ * State of the AX.25 link carrying NetRom to neighbour <call>, read in
+ * /proc/net/ax25 (source = callsign of a NetRom port): 0 if none,
+ * otherwise the AX.25 state (1 awaiting connection, 2 awaiting release,
+ * 3 connected, 4 timer recovery).
+ */
+static char *nr_port_by_call(const char *call);
+
+static int nr_neigh_link_state(const char *call)
+{
+	FILE *fp;
+	char line[512], ptr[24], dev[16], src[16], dst[16];
+	int st, best = 0;
+
+	if ((fp = fopen("/proc/net/ax25", "r")) == NULL)
+		return 0;
+	while (fgets(line, sizeof(line), fp) != NULL)
+	{
+		if (sscanf(line, "%23s %15s %15s %15s %d",
+			   ptr, dev, src, dst, &st) != 5)
+			continue;
+		if (strcasecmp(dst, call) != 0 || nr_port_by_call(src) == NULL)
+			continue;
+		if (st == 3 || st == 4)
+		{
+			best = st;
+			break;
+		}
+		if (st > best)
+			best = st;
+	}
+	fclose(fp);
+	return best;
+}
+
+int do_nnetrom(int argc, char **argv);
 
 void init_nodecmds(void)
 {
@@ -92,6 +131,7 @@ void init_nodecmds(void)
 	add_internal_cmd(&Nodecmds, "Connect", 1, 1, do_connect);
 	add_internal_cmd(&Nodecmds, "Dest", 1, 1, do_dest);
 	add_internal_cmd(&Nodecmds, "DNic", 2, 1, do_dnic);
+	add_internal_cmd(&Nodecmds, "DOc", 2, 1, do_doc);
 	add_internal_cmd(&Nodecmds, "Finger", 1, 1, do_finger);
 	add_internal_cmd(&Nodecmds, "Help", 1, 1, do_help);
 	add_internal_cmd(&Nodecmds, "HOst", 2, 1, do_host);
@@ -99,14 +139,17 @@ void init_nodecmds(void)
 add_internal_cmd(&Nodecmds, "LAng", 2, 1, do_lang);
 	add_internal_cmd(&Nodecmds, "Links", 1, 1, do_links);
 	add_internal_cmd(&Nodecmds, "HRD", 3, 1, do_hrd);
+	add_internal_cmd(&Nodecmds, "HNodes", 2, 1, do_hnodes);
 	add_internal_cmd(&Nodecmds, "Mheard", 1, 1, do_mheard);
 	add_internal_cmd(&Nodecmds, "NEtrom", 2, 1, do_netrom);
+	add_internal_cmd(&Nodecmds, "NNetrom", 2, 1, do_nnetrom);
 	add_internal_cmd(&Nodecmds, "ROse",    2, 1, do_rose_ckt);
 	add_internal_cmd(&Nodecmds, "RS_NEigh", 4, 1, do_rs_neigh);
 	add_internal_cmd(&Nodecmds, "RS_NOdes", 4, 1, do_rs_nodes);
 	add_internal_cmd(&Nodecmds, "Nodes", 1, 1, do_rose);
 	add_internal_cmd(&Nodecmds, "PIng", 2, 1, do_ping);
 	add_internal_cmd(&Nodecmds, "Ports", 1, 1, do_ports);
+	add_internal_cmd(&Nodecmds, "QSl", 2, 1, do_qsl);
 	add_internal_cmd(&Nodecmds, "Quit", 1, 1, do_bye);
 	add_internal_cmd(&Nodecmds, "Routes", 1, 1, do_routes);
 	add_internal_cmd(&Nodecmds, "Status", 1, 1, do_status);
@@ -214,6 +257,47 @@ static char *wp_connect_call(wp_t *wpn, int nwp, const char *addr10)
 			strcpy(call, ax25_ntoa(&wpn[i].address.srose_call));
 			return call;
 		}
+	}
+	return NULL;
+}
+
+/*
+ * When the WP do not know a node, its station at least is known if the
+ * address is that of an adjacent node of fpac.nodes: returns its
+ * callsign without the SSID, followed by "-?" (the SSID to connect to
+ * is unknown: fpac.nodes holds the L3 callsign of the neighbour).
+ * Returns NULL when addr10 is not the address of an adjacent node.
+ */
+static char *adjacent_station(const char *addr10)
+{
+	static char call[10];
+	node_t *n;
+	char full[11];
+	const char *src;
+	size_t len, i;
+
+	for (n = cfg.node; n != NULL; n = n->next)
+	{
+		/* no DNIC line in the Node block: the DNIC of this node */
+		snprintf(full, sizeof(full), "%.4s%.6s",
+			 *n->dnic ? n->dnic : cfg.dnic, n->addr);
+		if (strlen(full) != 10 || strncmp(full, addr10, 10) != 0)
+			continue;
+		/* The callsign is the first word of Path; the Node name is only a
+		 * label, which a sysop may write in lower case ("we4nc") */
+		src = n->call;
+		len = strcspn(src, "- ,\t");
+		if (len == 0)
+		{
+			src = n->name;
+			len = strcspn(src, "-");
+		}
+		if (len == 0 || len > 6)
+			return NULL;
+		for (i = 0; i < len; i++)
+			call[i] = toupper((unsigned char)src[i]);
+		strcpy(call + len, "-?");
+		return call;
 	}
 	return NULL;
 }
@@ -604,13 +688,35 @@ static int dnic_cmp(const void *a, const void *b)
 	return strcmp((const char *)a, (const char *)b);
 }
 
+/*
+ * Adds the DNIC (first 4 digits) of addr to list if it is not there
+ * yet. Returns the new number of entries.
+ */
+static int dnic_add(char list[][5], int nb, const char *addr)
+{
+	int i;
+
+	if ((strlen(addr) < 4) || (strspn(addr, "0123456789") < 4))
+		return nb;
+	if (strncmp(addr, "0000", 4) == 0)
+		return nb;
+	for (i = 0; i < nb; i++)
+		if (strncmp(list[i], addr, 4) == 0)
+			return nb;
+	if (nb < 64)
+		snprintf(list[nb++], 5, "%.4s", addr);
+	return nb;
+}
+
 int do_dnic(int argc, char **argv)
 {
 	char list[64][5];
 	char country[128];
+	char line[256], addr[16];
 	int nb = 0;
-	int i;
+	int i, mask;
 	route_t *r;
+	FILE *fp;
 
 	if ((argc > 1) && (*argv[1] == '?'))
 	{
@@ -633,17 +739,22 @@ int do_dnic(int argc, char **argv)
 		return 0;
 	}
 
-	/* DNIC of the node, then the DNICs of the routes of fpac.routes */
-	snprintf(list[nb++], 5, "%s", cfg.dnic);
+	/*
+	 * DNIC of the node, then the DNICs of the routes of fpac.routes,
+	 * then those of the kernel routing table, which also holds the
+	 * routes learned by fpacrtd.
+	 */
+	nb = dnic_add(list, nb, cfg.dnic);
 	for (r = cfg.route; r != NULL; r = r->next)
+		nb = dnic_add(list, nb, r->addr);
+	if ((fp = fopen("/proc/net/rose_nodes", "r")) != NULL)
 	{
-		if ((strlen(r->addr) < 4) || (strspn(r->addr, "0123456789") < 4))
-			continue;
-		for (i = 0; i < nb; i++)
-			if (strncmp(list[i], r->addr, 4) == 0)
-				break;
-		if ((i == nb) && (nb < 64))
-			snprintf(list[nb++], 5, "%.4s", r->addr);
+		/* address mask ... : the DNIC is known when mask >= 4 */
+		while (fgets(line, sizeof(line), fp))
+			if ((sscanf(line, "%15s %d", addr, &mask) == 2) &&
+			    (mask >= 4))
+				nb = dnic_add(list, nb, addr);
+		fclose(fp);
 	}
 	qsort(list, nb, sizeof(list[0]), dnic_cmp);
 
@@ -1086,6 +1197,24 @@ int do_mheard(int argc, char **argv)
 	return 0;
 }
 
+/*
+ * Open a help file: in French, help/fr/<name> first, then the English
+ * help/<name>, so that a command not yet translated is still described.
+ */
+static FILE *open_help(char *fname, size_t size, const char *name)
+{
+	FILE *fp;
+
+	if (UserLang == LANG_FR)
+	{
+		snprintf(fname, size, "%sfr/%s", FPAC_HELP_DIR, name);
+		if ((fp = fopen(fname, "r")) != NULL)
+			return fp;
+	}
+	snprintf(fname, size, "%s%s", FPAC_HELP_DIR, name);
+	return fopen(fname, "r");
+}
+
 int do_help(int argc, char **argv)
 {
 	FILE *fp;
@@ -1096,12 +1225,18 @@ int do_help(int argc, char **argv)
 	DIR *dir;
 	struct dirent *ent;
 	char *ptr;
+	char hname[256] = "";
 
 
 	if (*argv[0] == '?')
 	{							/* "?"      */
 		if (is_sysop())
-			node_msg("Sysop:");
+		{
+			if (Colored)
+				node_msg("%sSysop:%s", NodeColors.sysop, ResetColor);
+			else
+				node_msg("Sysop:");
+		}
 		for (cmdp = Nodecmds; cmdp != NULL; cmdp = cmdp->next)
 		{
 			if (!cmdp->valid)
@@ -1121,7 +1256,12 @@ int do_help(int argc, char **argv)
 				if (!cmdp->valid)
 					continue;
 
-				tprintf("%s%s", i ? ", " : "", cmdp->name);
+				/* sysop commands stand out from the user ones */
+				if (Colored)
+					tprintf("%s%s%s%s", i ? ", " : "",
+							NodeColors.sysop, cmdp->name, ResetColor);
+				else
+					tprintf("%s%s", i ? ", " : "", cmdp->name);
 				if (++i == 10)
 				{
 					tprintf("\n");
@@ -1153,7 +1293,7 @@ int do_help(int argc, char **argv)
 	}
 	else if (argc == 1)
 	{							/* "help"   */
-		snprintf(fname, sizeof(fname), "%s%s", FPAC_HELP_DIR, "Help.hlp");
+		strcpy(hname, "Help.hlp");
 	}
 	else
 	{							/* "help <cmd>" */
@@ -1170,6 +1310,11 @@ int do_help(int argc, char **argv)
 
 				ptr = ent->d_name;
 
+				/* Only the help files: not fr/, _doc.en, _doc.fr */
+				len = strlen(ptr);
+				if (len < 5 || strcmp(ptr + len - 4, ".hlp") != 0)
+					continue;
+
 				/* Counts the minimal number of letters */
 				len = 0;
 				while (isupper(*ptr))
@@ -1183,33 +1328,60 @@ int do_help(int argc, char **argv)
 
 				if (strncasecmp(ent->d_name, argv[1], len) == 0)
 				{
-					snprintf(fname, sizeof(fname), "%s%s",
-							 FPAC_HELP_DIR, ent->d_name);
+					snprintf(hname, sizeof(hname), "%s", ent->d_name);
 					found = 1;
 					break;
 				}
 			}
 
 			if (!found)
-			{
-				snprintf(fname, sizeof(fname), "%s%s",
-						 FPAC_HELP_DIR, "not_found.hlp");
-			}
+				strcpy(hname, "not_found.hlp");
 
 			closedir(dir);
 		}
 	}
-	if ((fp = fopen(fname, "r")) == NULL)
+	if (*hname)
+		fp = open_help(fname, sizeof(fname), hname);
+	else
+		fp = fopen(fname, "r");
+	if (fp == NULL)
 	{
 		if (*argv[0] != 'i')
-			node_msg("No help for command %s", argv[1] ? argv[1] : "help");
+			node_msg(T("No help for command %s"), argv[1] ? argv[1] : "help");
 		return 0;
 	}
 	if (*argv[0] != 'i')
-		node_msg("Help for command %s", argv[1] ? argv[1] : "help");
+		node_msg(T("Help for command %s"), argv[1] ? argv[1] : "help");
 	while (fgets(line, 256, fp) != NULL)
 		tputs(line);
 	tputs("\n");
+	fclose(fp);
+	return 0;
+}
+
+/*
+ * DOc: a short description of what the node offers, with examples, in
+ * the language of the user: _doc.fr or _doc.en in the help directory,
+ * which the sysop may adapt. English when there is no French text. The
+ * names start with '_' so that "Help <cmd>" never picks them.
+ */
+int do_doc(int argc, char **argv)
+{
+	FILE *fp = NULL;
+	char line[256];
+	(void)argc; (void)argv;
+
+	if (UserLang == LANG_FR)
+		fp = fopen(FPAC_HELP_DIR "_doc.fr", "r");
+	if (fp == NULL)
+		fp = fopen(FPAC_HELP_DIR "_doc.en", "r");
+	if (fp == NULL)
+	{
+		node_msg("No documentation on this node");
+		return 0;
+	}
+	while (fgets(line, sizeof(line), fp) != NULL)
+		tputs(line);
 	fclose(fp);
 	return 0;
 }
@@ -2037,6 +2209,19 @@ int do_manage_routes(int argc, char **argv)
 	return 1;
 }
 
+/* Same callsign, "-0" and no SSID being the same (the kernel writes
+ * F6ABC-0 in /proc/net/rose_neigh, ax25_ntoa() writes F6ABC) */
+static int same_call(const char *a, const char *b)
+{
+	size_t la = strlen(a), lb = strlen(b);
+
+	if (la > 2 && strcmp(a + la - 2, "-0") == 0)
+		la -= 2;
+	if (lb > 2 && strcmp(b + lb - 2, "-0") == 0)
+		lb -= 2;
+	return la == lb && strncmp(a, b, la) == 0;
+}
+
 int do_routes(int argc, char **argv)
 {
 	struct proc_rs_neigh *pv, *listv;
@@ -2211,11 +2396,24 @@ int do_routes(int argc, char **argv)
 		 * adjacent nodes which were hidden before 4.1.6-rc3.
 		 */
 		{
+		/* Address to predict when every neighbour of this route is
+		 * closed: the route itself, digits beyond the mask set to 0 */
+		char paddr[11];
+		char own[3][10];	/* this route's own neighbours */
+		int nneigh = 0, nopen = 0;
+
+		strncpy(paddr, pn->address, 10);
+		paddr[10] = '\0';
+		for (i = pn->mask; i < 10; i++)
+			paddr[i] = '0';
+
 		for (i = pn->mask; i < 10; i++)
 			pn->address[i] = '.';
 
 		/* Connect callsign: only an exact route designates one node */
 		ccall = (pn->mask == 10) ? wp_connect_call(wpn, nwp, pn->address) : NULL;
+		if (ccall == NULL && pn->mask == 10)
+			ccall = adjacent_station(pn->address);
 		tprintf("%s ", roseaddr(pn->address));
 		if (Colored)
 			tprintf("%s%-9s%s ", NodeColors.indicatif, ccall ? ccall : (pn->mask == 10 ? "?" : ""), ResetColor);
@@ -2225,11 +2423,15 @@ int do_routes(int argc, char **argv)
 		{
 			if (pn->neigh1 == (unsigned int)pv->addr)
 			{
-				if(Colored) 
+				if (nneigh < 3)
+					snprintf(own[nneigh], sizeof(own[0]), "%s", pv->call);
+				nneigh++;
+				if(Colored)
 					tprintf("%s %-9s%s", NodeColors.indicatif, pv->call, ResetColor);
 				else
 					tprintf(" %-9s", pv->call);
 				if (!strcmp("yes",pv->restart)) {
+					nopen++;
 					if(Colored) 
 //						tprintf("%s%s Opened %s|",F_DarkRed,B_DarkGreen,ResetColor);
 						tprintf("%s Opened %s|", NodeColors.ind_oui, ResetColor);
@@ -2249,11 +2451,15 @@ int do_routes(int argc, char **argv)
 		{
 			if (pn->neigh2 == (unsigned int)pv->addr)
 			{
-				if(Colored) 
+				if (nneigh < 3)
+					snprintf(own[nneigh], sizeof(own[0]), "%s", pv->call);
+				nneigh++;
+				if(Colored)
 					tprintf("%s %-9s%s", NodeColors.indicatif, pv->call, ResetColor);
 				else
 					tprintf(" %-9s", pv->call);
 				if (!strcmp("yes",pv->restart)) {
+					nopen++;
 					if(Colored)
 //						tprintf("%s%s Opened %s|",F_DarkRed,B_DarkGreen,ResetColor);
 						tprintf("%s Opened %s|", NodeColors.ind_oui, ResetColor);
@@ -2273,11 +2479,15 @@ int do_routes(int argc, char **argv)
 		{
 			if (pn->neigh3 == (unsigned int)pv->addr)
 			{
-				if(Colored) 
+				if (nneigh < 3)
+					snprintf(own[nneigh], sizeof(own[0]), "%s", pv->call);
+				nneigh++;
+				if(Colored)
 					tprintf("%s %-9s%s", NodeColors.indicatif, pv->call, ResetColor);
 				else
 					tprintf(" %-9s", pv->call);
 				if (!strcmp("yes",pv->restart)) {
+					nopen++;
 					if(Colored) 
 //						tprintf("%s%s Closed %s|",F_DarkGreen,B_DarkRed,ResetColor);
 						tprintf("%s Opened %s|", NodeColors.ind_oui, ResetColor);
@@ -2294,6 +2504,60 @@ int do_routes(int argc, char **argv)
 			}
 		}
 		tprintf("\n");
+
+		/*
+		 * Every neighbour of this route is closed: the kernel falls
+		 * back on another neighbour or a less specific route (same
+		 * rule as rose_get_neigh()). Show which neighbour the call
+		 * will really go through, as rose_predict_route() finds it.
+		 */
+		/*
+		 * The arrow sits in the middle of the Connect column and the
+		 * neighbour in the Route column, with its own state: the
+		 * kernel takes an open neighbour first, else a closed one that
+		 * is not in failure, to which it sends a RESTART first. When
+		 * that neighbour is one of this route's own, the line above
+		 * already says it all and nothing is added.
+		 */
+		if (nneigh > 0 && nopen == 0)
+		{
+			char entry[11], call[10];
+			int mask;
+
+			if (rose_predict_route(paddr, entry, &mask, call) != 0)
+				tprintf("               %s\n", T("-> no open route"));
+			else if (strncmp(call, "RSLOOP", 6) != 0 &&
+				 !(same_call(call, own[0]) ||
+				   (nneigh > 1 && same_call(call, own[1])) ||
+				   (nneigh > 2 && same_call(call, own[2]))))
+			{
+				struct proc_rs_neigh *pc;
+
+				for (pc = listv; pc != NULL; pc = pc->next)
+					if (same_call(pc->call, call))
+						break;
+				if (Colored)
+					tprintf("               ->     %s %-9s%s", NodeColors.indicatif, call, ResetColor);
+				else
+					tprintf("               ->      %-9s", call);
+				if (pc == NULL)
+					tprintf("\n");
+				else if (!strcmp("yes", pc->restart))
+				{
+					if (Colored)
+						tprintf("%s Opened %s|\n", NodeColors.ind_oui, ResetColor);
+					else
+						tprintf(" Opened |\n");
+				}
+				else
+				{
+					if (Colored)
+						tprintf("%s Closed %s|\n", NodeColors.ind_non, ResetColor);
+					else
+						tprintf(" Closed |\n");
+				}
+			}
+		}
 		}
 	}
 	free_proc_rs_neigh(listv);
@@ -2663,6 +2927,37 @@ static int rose_sort(const void *a, const void *b)
 }
 */
 
+/*
+ * Can a call to addr10 go out now? Same first pass as rose_get_neigh()
+ * in the kernel: some route covering the address (most specific or
+ * not) has a neighbour whose link is restarted (Opened). The loopback
+ * route of this node counts as open.
+ */
+static int rose_reachable(const char *addr10, struct proc_rs_nodes *nodes,
+			  struct proc_rs_neigh *neighs)
+{
+	struct proc_rs_nodes *n;
+	struct proc_rs_neigh *ng;
+	unsigned int cand[3];
+	int ncand, i;
+
+	for (n = nodes; n != NULL; n = n->next)
+	{
+		if (n->address[0] == '*' || strncmp(n->address, addr10, n->mask) != 0)
+			continue;
+		ncand = 0;
+		if (n->neigh1) cand[ncand++] = n->neigh1;
+		if (n->neigh2) cand[ncand++] = n->neigh2;
+		if (n->neigh3) cand[ncand++] = n->neigh3;
+		for (i = 0; i < ncand; i++)
+			for (ng = neighs; ng != NULL; ng = ng->next)
+				if ((unsigned int)ng->addr == cand[i] &&
+				    strcmp(ng->restart, "yes") == 0)
+					return 1;
+	}
+	return 0;
+}
+
 int do_rose(int argc, char **argv)
 {
 /*	wp_t wpu, *wp = NULL;*/
@@ -2682,30 +2977,44 @@ int do_rose(int argc, char **argv)
 
 	if (argc == 1)
 	{
+		struct proc_rs_nodes *rnodes = read_proc_rs_nodes_ordered();
+		struct proc_rs_neigh *rneighs = read_proc_rs_neigh();
+
+		/*
+		 * A node no open neighbour leads to is shown in brackets
+		 * (and in red with colours): the call would most likely
+		 * fail. The callsign field is 11 wide so that the longest
+		 * callsign in brackets, (VK7HDM-15), keeps the columns.
+		 */
 		node_msg("FPAC Nodes - callsigns to connect to:");
 		if (Colored)
-			node_msg("%sConnect%s   %sDNIC addr%s    %sConnect%s   %sDNIC addr%s    %sConnect%s   %sDNIC addr%s",
+			node_msg("%sConnect%s     %sDNIC addr%s   %sConnect%s     %sDNIC addr%s   %sConnect%s     %sDNIC addr%s",
 					NodeColors.en_tete, ResetColor, NodeColors.en_tete, ResetColor,
 					NodeColors.en_tete, ResetColor, NodeColors.en_tete, ResetColor,
 					NodeColors.en_tete, ResetColor, NodeColors.en_tete, ResetColor);
 		else
-			tprintf ("Connect   DNIC addr    Connect   DNIC addr    Connect   DNIC addr\n");
+			tprintf ("Connect     DNIC addr   Connect     DNIC addr   Connect     DNIC addr\n");
 		if (wp_get_list(&wp, &nb, WP_NODE_FLAG, "*") != -1)
 		{
 			for (i = 0; i < nb; i++)
 			{
+				char text[14];
+				char *call = ax25_ntoa(&wp[i].address.srose_call);
+				/* routing tables unreadable: mark nothing */
+				int ok = (rnodes == NULL || rneighs == NULL) ||
+					rose_reachable(rose_ntoa(&wp[i].address.srose_addr),
+						       rnodes, rneighs);
+
+				snprintf(text, sizeof(text), ok ? "%.9s" : "(%.9s)", call);
+				tprintf("%*s", 11 - (int)strlen(text), "");
 				if (Colored)
-					tprintf("%s%9.9s%s %s %c",
-							NodeColors.indicatif,
-							ax25_ntoa(&wp[i].address.srose_call),
-							ResetColor,
-							fpac2asc(&wp[i].address.srose_addr),
-							((i + 1) % 3) ? ' ' : '\n');
+					tprintf("%s%s%s",
+						ok ? NodeColors.noeud_joignable : NodeColors.noeud_injoignable,
+						text, ResetColor);
 				else
-					tprintf("%9.9s %s %c",
-							ax25_ntoa(&wp[i].address.srose_call),
-							fpac2asc(&wp[i].address.srose_addr),
-							((i + 1) % 3) ? ' ' : '\n');
+					tprintf("%s", text);
+				tprintf(" %s%c", fpac2asc(&wp[i].address.srose_addr),
+					((i + 1) % 3) ? ' ' : '\n');
 			}
 			if ((i % 3) != 0)
 				tprintf("\n");
@@ -2713,6 +3022,10 @@ int do_rose(int argc, char **argv)
 		}
 
 		wp_free_list(&wp);
+		if (rnodes)
+			free_proc_rs_nodes(rnodes);
+		if (rneighs)
+			free_proc_rs_neigh(rneighs);
 	}
 	else if (strpbrk(argv[1], "*?&=#@"))
 	{
@@ -3184,6 +3497,103 @@ int do_netrom(int argc, char **argv)
 	return 0;
 }
 
+/*
+ * F6BVP 2026-11-02: NNetrom (NN), the NetRom neighbours of this node, as
+ * listed by /proc/net/nr_neigh. Replaces the external commands NRNEigh
+ * (cat /proc/net/nr_neigh) that sysops had in fpac.conf. Same columns as
+ * the kernel file; in colour, the quality follows the rule of NEtrom
+ * (nr_qcolor()) and the "failed" count is red once it reaches
+ * link_fails_count. The callsign shows the AX.25 link under the
+ * neighbour: colour "netrom connected" when it is up, colour "netrom
+ * neigh_idle" (light yellow) when there is none (NetRom opens it on
+ * demand and closes it when idle). A
+ * neighbour whose link is awaiting connection (unanswered SABM) is marked
+ * "SABM n/N".
+ */
+int do_nnetrom(int argc, char **argv)
+{
+	FILE *fp;
+	char line[256], call[16], dev[16];
+	int addr, qual, lock, count, failed, pos;
+	int n2count, n2, pending, limit, n = 0;
+
+	if ((argc > 1) && (*argv[1] == '?'))
+	{
+		node_msg("usage : nn");
+		return 0;
+	}
+
+	if ((fp = fopen("/proc/net/nr_neigh", "r")) == NULL)
+	{
+		node_msg("No NetRom neighbour - NetRom is probably not configured on this system");
+		return 0;
+	}
+
+	if (fgets(line, sizeof(line), fp) == NULL)	/* header */
+	{
+		fclose(fp);
+		node_msg("No NetRom neighbour");
+		return 0;
+	}
+
+	limit = nr_fails_limit();
+	node_msg("NetRom Neighbours:");
+	if (Colored)
+		tprintf("%saddr  callsign  dev  qual lock count failed digipeaters%s\n",
+				NodeColors.en_tete, ResetColor);
+	else
+		tprintf("addr  callsign  dev  qual lock count failed digipeaters\n");
+
+	while (fgets(line, sizeof(line), fp) != NULL)
+	{
+		line[strcspn(line, "\n")] = '\0';
+		pos = 0;
+		if (sscanf(line, "%d %15s %15s %d %d %d %d%n",
+			   &addr, call, dev, &qual, &lock, &count, &failed, &pos) != 7)
+		{
+			tprintf("%s\n", line);
+			continue;
+		}
+		n++;
+		pending = nr_link_pending(call, &n2count, &n2);
+		if (Colored)
+		{
+			int st = nr_neigh_link_state(call);
+			const char *ccol = (st == 3 || st == 4)
+				? NodeColors.netrom_connected
+				: pending ? NodeColors.qualite_nulle
+				: NodeColors.netrom_neigh_idle;
+			const char *fcol = (failed >= limit)
+				? NodeColors.qualite_nulle
+				: (failed > 0) ? NodeColors.qualite_moyenne : "";
+			tprintf("%05d %s%-9s%s %-4s  %s%3d%s    %d   %3d    %s%3d%s%s",
+					addr,
+					ccol, call, ResetColor,
+					dev,
+					nr_qcolor(qual, pending ? 999 : failed, limit, 0), qual, ResetColor,
+					lock, count,
+					fcol, failed, ResetColor,
+					line + pos);
+			if (pending)
+				tprintf("  %sSABM %d/%d%s", NodeColors.qualite_nulle,
+						n2count, n2, ResetColor);
+		}
+		else
+		{
+			tprintf("%05d %-9s %-4s  %3d    %d   %3d    %3d%s",
+					addr, call, dev, qual, lock, count, failed, line + pos);
+			if (pending)
+				tprintf("  SABM %d/%d", n2count, n2);
+		}
+		tprintf("\n");
+	}
+	fclose(fp);
+
+	if (n == 0)
+		node_msg("No NetRom neighbour");
+	return 0;
+}
+
 
 /*
  * by Heikki Hannikainen <hessu@pspt.fi> 
@@ -3262,7 +3672,10 @@ int do_status(int argc, char **argv)
 		tprintf("City             : %s\n", cfg.city);
 		tprintf("Zip - State      : %s\n", cfg.state);
 		tprintf("Country          : %s\n", cfg.country);
-		tprintf("Locator          : %s\n\n", cfg.locator);
+		tprintf("Locator          : %s\n", cfg.locator);
+			if (cfg.sysop_name[0] != '\0')
+				tprintf("Sysop            : %s\n", cfg.sysop_name);
+		tprintf("\n");
 		tprintf("Operating system : %s%s %s (%s)%s\n", NodeColors.adresse, name.sysname,
 				name.release, name.machine,ResetColor);
 		tprintf("FPAC version     : %s%s %s(built %s %s)%s\n", NodeColors.version, VERSION, NodeColors.node, __DATE__, __TIME__, ResetColor);
@@ -3284,7 +3697,10 @@ int do_status(int argc, char **argv)
 		tprintf("City             : %s\n", cfg.city);
 		tprintf("Zip - State      : %s\n", cfg.state);
 		tprintf("Country          : %s\n", cfg.country);
-		tprintf("Locator          : %s\n\n", cfg.locator);
+		tprintf("Locator          : %s\n", cfg.locator);
+			if (cfg.sysop_name[0] != '\0')
+				tprintf("Sysop            : %s\n", cfg.sysop_name);
+		tprintf("\n");
 		tprintf("Operating system : %s %s (%s)\n", name.sysname,
 				name.release, name.machine);
 		tprintf("FPAC version     : %s (built %s %s)\n",VERSION, __DATE__, __TIME__);
@@ -3779,5 +4195,225 @@ int do_dest(int argc, char **argv)
 	free_flex_dst(fdst);
 	free_flex_gt(flgt);
 
+	return 0;
+}
+
+/*
+ * HNodes: the FPAC nodes heard by fpacrtd (discovery), from its files:
+ * accepted provisionally, waiting for the sysop (FpacDiscover = ask) and
+ * invalidated, with the state of the ROSE link. The sysop may accept a
+ * node (HN CALL) or invalidate it (HN -X CALL): fpacnode runs
+ * fpacrtd -a / -x, which keeps the files and tells the daemon.
+ */
+#define HN_DISC_FILE	AX25_LOCALSTATEDIR "fpac/fpacrt.discovered"
+#define HN_PEND_FILE	AX25_LOCALSTATEDIR "fpac/fpacrt.pending"
+#define HN_REFU_FILE	AX25_LOCALSTATEDIR "fpac/fpacrt.refused"
+
+/* "yes" if the ROSE link to call is up, "no" if down, NULL if no neighbour */
+static const char *hn_link(const char *call)
+{
+	static char restart[8];
+	char line[256], c[16];
+	FILE *fp;
+	const char *st = NULL;
+
+	if ((fp = fopen("/proc/net/rose_neigh", "r")) == NULL)
+		return NULL;
+	while (st == NULL && fgets(line, sizeof(line), fp))
+		if (sscanf(line, "%*s %15s %*s %*s %*s %*s %7s", c, restart) == 2
+		    && strcasecmp(c, call) == 0)
+			st = restart;
+	fclose(fp);
+	return st;
+}
+
+static int hn_show(const char *file, const char *state)
+{
+	char line[128], call[16], nua[16], port[16], when[24];
+	const char *ln;
+	long t;
+	time_t tt;
+	int n, count = 0;
+	FILE *fp;
+
+	if ((fp = fopen(file, "r")) == NULL)
+		return 0;
+	while (fgets(line, sizeof(line), fp))
+	{
+		n = sscanf(line, "%15s %15s %15s %ld", call, nua, port, &t);
+		if (n < 1)
+			continue;
+		if (n < 4)
+		{
+			strcpy(nua, "-");
+			strcpy(port, "-");
+			strcpy(when, "-");
+		}
+		else
+		{
+			tt = t;
+			strftime(when, sizeof(when), "%d/%m %H:%M", gmtime(&tt));
+		}
+		ln = hn_link(call);
+		tprintf("%-9s  %-10s  %-6s  %-11s  %s%s\n", call, nua, port, when,
+			state, ln == NULL ? "" : strcmp(ln, "yes") == 0 ? T(", linked") : T(", not linked"));
+		count++;
+	}
+	fclose(fp);
+	return count;
+}
+
+static int hn_valid_call(const char *call)
+{
+	int i, dash = 0;
+
+	if (strlen(call) < 3 || strlen(call) > 9)
+		return 0;
+	for (i = 0; call[i]; i++)
+	{
+		if (call[i] == '-' && i > 0 && !dash && call[i + 1])
+			dash = 1;
+		else if (!isalnum((unsigned char)call[i]) || (dash && !isdigit((unsigned char)call[i])))
+			return 0;
+	}
+	return 1;
+}
+
+/*
+ * Show a line written by fpacrtd -a / -x in the session language: fpacrtd
+ * itself only speaks English, and its answers have three known forms.
+ */
+static void hn_answer(const char *line)
+{
+	char call[16], nua[16];
+	int end = 0;
+
+	if (sscanf(line, "%15s invalidated%n", call, &end) == 1 && line[end] == '\0' && end > 0)
+		node_msg(T("%s invalidated"), call);
+	else if (end = 0, sscanf(line, "%15s %15s accepted%n", call, nua, &end) == 2
+		 && line[end] == '\0' && end > 0)
+		node_msg(T("%s %s accepted"), call, nua);
+	else if (end = 0, sscanf(line, "%15s may be accepted again when it is heard%n", call, &end) == 1
+		 && line[end] == '\0' && end > 0)
+		node_msg(T("%s may be accepted again when it is heard"), call);
+	else
+		node_msg("%s", line);
+}
+
+/* Run fpacrtd -a or -x CALL (fpacrtd sits next to fpacnode), show what it says */
+static void hn_fpacrtd(const char *opt, const char *call)
+{
+	char prog[512], line[256];
+	char *argv[4];
+	ssize_t n;
+	int fd[2], status;
+	pid_t pid;
+	FILE *fp;
+
+	n = readlink("/proc/self/exe", prog, sizeof(prog) - 1);
+	if (n <= 0 || n > (ssize_t)(sizeof(prog) - 9))
+		strcpy(prog, "/usr/local/sbin/fpacnode");
+	else
+		prog[n] = '\0';
+	strcpy(strrchr(prog, '/') ? strrchr(prog, '/') + 1 : prog, "fpacrtd");
+	if (access(AX25_LOCALSTATEDIR "fpac", W_OK) != 0)
+	{
+		/* fpacnode started by a user from a shell: the SYSop command
+		 * gives no right on the files, only root has it */
+		if (errno == EACCES && geteuid() != 0)
+			node_msg("%s", T("fpacnode was not started as root: it may not change the FPAC files. Leave the node, then run: sudo fpacnode"));
+		else
+			node_msg(T("This session may not change the FPAC files (%s)"), strerror(errno));
+		return;
+	}
+	if (pipe(fd) < 0)
+	{
+		node_perror("HNodes: pipe", errno);
+		return;
+	}
+	alarm(0L);
+	if ((pid = fork()) < 0)
+	{
+		node_perror("HNodes: fork", errno);
+		close(fd[0]);
+		close(fd[1]);
+		return;
+	}
+	if (pid == 0)
+	{
+		dup2(fd[1], 1);
+		dup2(fd[1], 2);
+		close(fd[0]);
+		close(fd[1]);
+		argv[0] = "fpacrtd";
+		argv[1] = (char *)opt;
+		argv[2] = (char *)call;
+		argv[3] = NULL;
+		execv(prog, argv);
+		dprintf(1, T("cannot run %s: %s"), prog, strerror(errno));
+		dprintf(1, "\n");
+		_exit(1);
+	}
+	close(fd[1]);
+	if ((fp = fdopen(fd[0], "r")) != NULL)
+	{
+		while (fgets(line, sizeof(line), fp))
+		{
+			line[strcspn(line, "\n")] = '\0';
+			hn_answer(line);
+		}
+		fclose(fp);
+	}
+	else
+		close(fd[0]);
+	waitpid(pid, &status, 0);
+}
+
+int do_hnodes(int argc, char **argv)
+{
+	char call[16];
+	const char *opt = "-a";
+	int i, n = 0;
+
+	if (argc > 1 && *argv[1] == '?')
+	{
+		node_msg("%s", T("usage : hnodes  |  hnodes <call> (sysop: accept)  |  hnodes -x <call> (sysop: invalidate)"));
+		return 0;
+	}
+	if (argc > 1)
+	{
+		i = 1;
+		if (strcasecmp(argv[1], "-x") == 0)
+		{
+			opt = "-x";
+			i = 2;
+		}
+		if (argc != i + 1 || !hn_valid_call(argv[i]))
+		{
+			node_msg("%s", T("usage : hnodes  |  hnodes <call>  |  hnodes -x <call>"));
+			return 0;
+		}
+		if (!is_sysop())
+		{
+			node_msg("%s", T("Accepting or invalidating a node is reserved to the sysop (SYSop command)"));
+			return 0;
+		}
+		snprintf(call, sizeof(call), "%s", argv[i]);
+		for (n = 0; call[n]; n++)
+			call[n] = toupper((unsigned char)call[n]);
+		hn_fpacrtd(opt, call);
+		return 0;
+	}
+	if (Colored)
+		tprintf("%s", NodeColors.en_tete);
+	tprintf("%s", T("Callsign   Address     Port    Since (UTC)  State"));
+	if (Colored)
+		tprintf("%s", ResetColor);
+	tprintf("\n");
+	n += hn_show(HN_DISC_FILE, T("provisional"));
+	n += hn_show(HN_PEND_FILE, T("waiting for the sysop"));
+	n += hn_show(HN_REFU_FILE, T("invalidated"));
+	if (n == 0)
+		node_msg("%s", T("No FPAC node heard by fpacrtd"));
 	return 0;
 }

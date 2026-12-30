@@ -1,5 +1,539 @@
-fpac (4.1.6-rc12)
+fpac (4.2.3)
 
+	* fpacnode: the messages made from what the user typed are bounded.
+	  A word of about 230 characters, shown back in an error message,
+	  went past a buffer of 256 bytes and ended the session.
+
+	* fpacnode: a callsign of 8 or 9 characters without SSID, given at
+	  the login of a telnet session, no longer writes past its field.
+
+	* fpacnode: aliases of fpac.conf. The line made from an alias is
+	  bounded: "MONitor" followed by 1100 characters ended the session.
+	  A line too long is refused, not cut. An alias that calls itself,
+	  directly or through another one, is stopped after 8 levels with
+	  a message. A word holding ".." gives an empty word, where the
+	  content of the memory was used.
+
+	* fpacnode: Connect. "telnet <host>" without a port works when
+	  /etc/services has no telnet line (port 23); a FlexNet route no
+	  longer writes into the gateway table; the socket is closed when
+	  the NetRom node is unknown.
+
+	* yapp: the header sent by the other station is checked. More than
+	  three fields were written past a table on the stack. Without a
+	  name on the command line, only the last part of the received
+	  name is kept ("/etc/x" and "../x" give "x") and a hidden file is
+	  refused. With a name, a second file is refused: it was written
+	  under the name chosen by the other station.
+
+	* yapp: it stops when the other station leaves, where it used the
+	  whole processor for ever. No more division by zero after a
+	  transfer of less than one second; the speed of a file sent is
+	  right; "yapp -d" alone works; a long path and an empty file are
+	  sent correctly. yapp(1) describes the program.
+
+	* fpacshell: the answer to the password and the number of
+	  arguments are bounded; it stops at the end of its input.
+
+	* fpacwpd: a user record set again with only its date changed is
+	  answered OK. It is still neither stored nor broadcast again, but
+	  fpad logged "wp_set() error - type 3 response 3 status 2" at each
+	  connection of such a station (every 15 minutes at VK7HDM).
+
+	* fpac.routes example: explain the order of several routes to the
+	  same address (the last line is the main one).
+
+	* fpac.conf: new optional keyword SysopName. When it is set, the
+	  Status command of fpacnode and fpaccfg show a Sysop line. Older
+	  versions ignore it. fpac.conf(5) and the example describe it.
+
+	* fpac.conf: a value that ends with an accented letter keeps it.
+
+	* fpac-node-setup: a dialogue that is interrupted (Ctrl-C, lost
+	  session, "no" at the last question) keeps the answers in
+	  /root/.fpac-node-setup.draft, readable by root only, and goes on
+	  at the next run. The file is removed once the node is written.
+
+	* fpac-node-setup: the city, without which FPAC does not start, is
+	  required. The characters & | \ in a city or a password no longer
+	  damage fpac.conf. An answer too long for its field is refused.
+	  In an answers file, a value between "" may hold a #.
+
+	* fpac-node-setup: new question, the name of the sysop (SYSOPNAME
+	  in an answers file), written as SysopName in fpac.conf.
+
+	* fpacwpd: a BBS or a DX cluster listening on the ROSE address of
+	  the node gets its White Pages record, dated again every 7 days.
+	  It had one only if a connection under its callsign went through
+	  fpad, and lost it after 30 days: F1OYP-3 and F1OYP-1 were unknown
+	  to the other nodes (17/12/2026). Nothing to configure.
+
+	* doc/fpac-protocols.md, English and French: what fpacrtd does since
+	  4.2.1 and 4.2.2 (a node that refused is tried again after one
+	  hour, a session that does not use the direct link counts for
+	  nothing, a neighbour reached by its own route is announced).
+
+	* configure.ac: version 4.2.3.
+
+fpac (4.2.2)
+
+	* fpacrtd: a node heard on a port that ended three sessions
+	  before its FPACRT line is no longer given back to the sysop for
+	  good. It is tried again when it is heard after one hour, then
+	  two, four... up to 24 hours while it keeps refusing; an FPACRT
+	  line brings the delay back to one hour. fpacrtd -a still accepts
+	  it at once and fpacrtd -x still invalidates it for good. A
+	  fpacrtd stopped for half an hour was enough to lose the node:
+	  F4KLO-13 stayed out of F6BVP-13 from 07/12 to 12/12/2026. The
+	  fifth field of fpacrt.pending counts the refusals; lines with
+	  four fields, written by FpacDiscover = ask or by 4.2-rc6 to
+	  4.2.1, still wait for fpacrtd -a.
+
+	* fpacrtd: a session opened by such a node is no longer counted as
+	  a refusal. Three calls held by its kernel and received at once
+	  after fpacrtd -a blocked it again within a second.
+
+	* fpacrtd: a neighbour whose direct link is down no longer hides the
+	  backup route. Its session came back through another node, and
+	  fpacrtd took it as the best next hop again: no route could be
+	  installed through it and the next best one was not tried. Nor was
+	  the direct link called again once it worked. Now only neighbours
+	  with an open direct link are used and told our routes, and the
+	  direct link is called again after 1 minute, then every 5 minutes.
+	  Found by cutting the link between F1OYP-9 and F6BVP-9 on
+	  12/12/2026; checked with four nodes in virtual machines, all in
+	  4.2.2 and mixed with the previous fpacrtd.
+
+	* fpac-node-setup: the dialogue exists in French and in English.
+	  Option -l fr|en, or FPAC_LANG in the environment; by default,
+	  French if the system language, the keyboard or the time zone is
+	  French (Raspberry Pi OS often keeps its English locale). The
+	  text for the neighbours stays in English.
+
+	* fpac-node-setup: each typed answer is checked at once, and only
+	  the wrong one is asked again. Before, an error was reported
+	  after the last question and everything had to be typed again.
+	  UDP ports above 65535 are refused.
+
+	* fpac-node-setup: new question, announce the node (ANNOUNCE in an
+	  answers file, yes by default): it writes FpacAnnounce in
+	  fpac.conf. The text for the neighbours says first when they
+	  have nothing to add: "learn yes" in their ax25ipd.conf and
+	  fpacrtd without FpacDiscover = no.
+
+	* fpac-node-setup: the start script finds the device name when
+	  kissattach writes its line twice. It took two lines for the name,
+	  said "kissattach failed" and left backoff_type at its default
+	  instead of 0 (seen on the first real installation, F1OYP-9).
+
+	* fpac-node-setup: without NET/ROM, the sample ax25d.conf of the
+	  AX.25 tools is replaced by an empty one. ax25d was started with
+	  it and only complained about its ports. An ax25d.conf written by
+	  the sysop is kept.
+
+	* fpac.dnic, fpac.dnic(5), FPAC-HOWTO: Spain is 2140, not 2120
+	  which is Monaco (itu.dnic was right).
+
+	* configure.ac: version 4.2.2.
+
+	* fpacnode: HNodes <callsign>, refused because fpacnode was started
+	  by a user and not by root, says to run sudo fpacnode. The SYSop
+	  command gives no right on the files of the system.
+
+	* doc: headless-node.md and headless-node.fr.md, installing and
+	  updating a node on a machine without a desktop, in text mode
+	  (SSH, tmux). Named in README.
+
+fpac (4.2.1)
+
+	* fpacrtd: a neighbour reached through the kernel route fpacrtd
+	  set for it (neigh_route_set()) is now announced to the other
+	  neighbours. dest_cost() in route/fpacrtd.c returned -1 for its
+	  address, because dest_update() installs nothing over that
+	  route: a "Route = yes" neighbour with no line in fpac.routes,
+	  or a node accepted provisionally, was known only to the node
+	  that hears it. Seen on 11/12/2026: f6bvp-6, heard by f6bvp-12
+	  only, stayed out of reach of f6bvp-8 and f6bvp-10; with the
+	  fix they learn its route through F6BVP-13 within 15 s.
+
+	* configure.ac: version 4.2.1.
+
+fpac (4.2)
+
+	* fpacwpd: a valid White Pages record leaves the 0x112 vectors
+	  once it is older than 30 days counted in seconds, as the
+	  nightly "wpmaint -d 30" marks it deleted, no longer after 30
+	  whole days (31 days). db_stale_live() in wp/db.c. For a whole
+	  day the record was in the vectors of a node whose wpmaint had
+	  not run yet and out of those of a node whose wpmaint had run:
+	  nodes doing their maintenance at different hours had different
+	  vectors every day ("Vectors still differ" from 17:00 to 03:00
+	  Paris time between VK7HDM and F6BVP-8, three useless rounds
+	  every hour).
+
+	* doc/fpac-protocols.md and its French translation
+	  doc/fpac-protocols.fr.md: what FPAC sends on the air in its own
+	  calls (FPAC/1 announcement, FPACRT route exchange, White Pages
+	  messages and vectors), checked against a 24-hour capture on
+	  F6BVP-8. Installed with the other documents.
+
+	* configure.ac: version 4.2. 4.2 is 4.2-rc6 with the two changes
+	  above; it ran on the nine nodes of the network since 30/11
+	  (fpacwpd since 06/12) without a fault.
+
+fpac (4.2-rc6)
+
+	* fpacrtd: a node heard on a port and refused by its own fpacrtd
+	  is no longer called for ever. Sessions that end before its
+	  FPACRT line are counted; after three in a row the node goes
+	  back to the sysop as with FpacDiscover = ask: it leaves
+	  fpacrt.discovered for fpacrt.pending, is no longer called, and
+	  its direct route is removed (fpacrtd -a accepts it again,
+	  fpacrtd -x invalidates it). Hearing it again no longer resets
+	  the delay between the calls. Seen between VK7HDM and F6BVP-12:
+	  F6BVP-13 called three times every 30 minutes, 107 refusals a
+	  day.
+
+	* fpacrtd: the direct route of a node accepted provisionally is
+	  set only once the node has answered its FPACRT line, when
+	  another neighbour already leads to it; until then the learned
+	  route is kept and the call goes that way. A node reached by no
+	  other way still gets its direct route at once.
+
+	* fpacrtd: the check of the installed routes, every minute,
+	  looks at the three neighbours of a kernel route, not only the
+	  first one. A learned route standing behind a direct route of
+	  the same address was taken as gone and added again every
+	  minute ("route ... is no longer in the kernel", 767 times in
+	  13 hours on VK7HDM), and the same neighbour ended up twice in
+	  the kernel route. A route the kernel already has through that
+	  neighbour is no longer added.
+
+	* fpad: starts again when the kernel has fewer than ten ROSE
+	  interfaces (rose module loaded with rose_ndevs below 10).
+	  getfreedev() first looks among rose0 to rose9 for the one
+	  already bound to the node address; the first missing device
+	  made it give up ("rsattach SIOCGIFHWADDR: No such device",
+	  then "cannot find free ROSE device") instead of looking for a
+	  free one. rose0 was then left down and the whole node with it:
+	  fpacwpd, fpacrtd and fpacnode ("No ROSE port configured").
+	  A missing device (ENODEV) now ends the list in both searches.
+	  A failed socket() also returned 0, read as "device already
+	  up": it is now an error.
+
+fpac (4.2-rc5)
+
+	* aprslist: as a daemon it no longer writes to the terminal it was
+	  started from. daemon_start() keeps stdin, stdout and stderr, so
+	  the position and beacon text read at start (printed twice, the
+	  buffer being copied by fork()) and the whole list of stations at
+	  each position heard went on appearing in that terminal, or in
+	  the output of the script that started it. The daemon now points
+	  them to /dev/null; its errors (port, socket, bind, sendto,
+	  select) also go to the system log with -l. With -d it prints as
+	  before; -s only shows the stations. Issue #11 (2011).
+
+	* wpedit: the options are -c and -v only. getopt() still declared
+	  "-l <arg>", which was accepted and silently ignored, and the two
+	  usage lines differed. The manual page now gives the synopsis
+	  "wpedit [-c] [-v] callsign" and describes both options.
+	  Issue #14 (2011).
+
+	* fpac.conf: the line "SYSop = fpacshell" of the Sysop section is
+	  commented out, with a warning. Once in sysop mode it replaced
+	  the built-in SYSop command by fpacshell, which runs /bin/sh with
+	  the rights of fpacnode, usually root: a shell on the whole Linux
+	  system from the radio, the password being accepted even in plain
+	  text. fpacshell also needs the old BSD ptys (/dev/ptyXX), absent
+	  from current kernels, and stops with "Out of pty" (issue #8,
+	  2011): it is kept as it is, not repaired. The built-in SYSop
+	  command, which only gives the sysop rights inside the node, is
+	  unchanged. The fpacshell manual page, the README and the HOWTO
+	  say so. Existing fpac.conf files are not changed by an upgrade.
+
+	* MD5 keys were wrong on 64-bit systems. lib/global.h declared the
+	  32-bit word of the MD5 code (UINT4) as unsigned long, which is
+	  8 bytes there: MD5("abc") gave 7999dc75... instead of
+	  900150983cd2..., so the MD5 answer to the SYSop challenge, worked
+	  out with any ordinary MD5 tool, was always refused on a 64-bit
+	  node. UINT4 is now uint32_t: the six test vectors of RFC 1321
+	  pass. Nothing changes on 32-bit systems.
+
+	* fpacnode: SYSop no longer accepts the password in plain text,
+	  which goes on the air where anybody may read it: answer with the
+	  characters at the 5 positions given, or with the MD5 key. A
+	  refused answer is now told ("Refused: answer with the 5
+	  characters or the MD5 key"); when it was the password itself,
+	  only the log says so, with the callsign, so that a listener does
+	  not learn it was right while the sysop knows to change it. With
+	  no Password in fpac.conf, SYSop says so instead of ending the
+	  session (random() % 0). fpacshell refuses the plain password
+	  too. HELP SYSop shows how to answer; fpac.conf(5), fpacshell(1)
+	  and the HOWTO are updated.
+
+	* fpacnode: HELP speaks the language of the session. When it is
+	  French (LAng, or Language in fpac.conf), HELP <command> shows
+	  help/fr/<file>.hlp, installed in the fr/ subdirectory of the
+	  help directory, and falls back on the English file for a
+	  command not translated yet. The 37 help files are translated.
+	  "Help for command" and "No help for command" follow the language
+	  too. HELP only considers the *.hlp files, so that "H fr" does
+	  not match the new fr/ directory, nor "H _doc" the DOc texts.
+	  Help.hlp no longer says that commands can not be abbreviated:
+	  they can, down to their capital letters (SYS, HN, H).
+
+	* fpacmd5: new program, run by the sysop on the machine he
+	  connects from, which prints the MD5 answer to the SYSop
+	  challenge: fpacmd5 'F6BVP-12> 3 7 1 12 5 [1795430000]', then
+	  the password, asked without echo and written nowhere. With -n
+	  it also prints the answer with the 5 characters. It uses the
+	  MD5 code of fpacnode, needs no AX.25 library and speaks French
+	  or English after LANG (-l fr|en). Installed in bin/, with the
+	  manual page fpacmd5(1); HELP SYSop mentions it.
+
+	* fpacnode: in sysop mode, "?" shows the "Sysop:" heading and the
+	  sysop commands in colour, yellow by default, so that they stand
+	  out from the user commands. The colour is set by the key sysop
+	  of the section [commandes] of fpacnode.colors. Without colours
+	  the list is unchanged.
+
+fpac (4.2-rc4)
+
+	* fpacnode: new command HNodes (HN), the FPAC nodes heard by
+	  fpacrtd: accepted provisionally, waiting for the sysop
+	  (FpacDiscover = ask) or invalidated, with the time and the state
+	  of the ROSE link. After the SYSop command, "HN CALL" accepts a
+	  node and "HN -X CALL" invalidates it: fpacnode runs fpacrtd -a /
+	  -x, found next to fpacnode, which keeps the files and tells the
+	  daemon. An ordinary user may only list. HNodes speaks the
+	  language of the session (LAng), and shows the answers of
+	  fpacrtd, which only speaks English, in that language too.
+
+	* monitor: a resized window no longer stops the display. With -c,
+	  curses catches SIGWINCH; the signal made select() fail with EINTR,
+	  the sets were left as they were, stdin looked ready and monitor
+	  waited for a key in read() while its socket filled up. select()
+	  is now called again after EINTR.
+
+	* fpacrtd: discovery of new nodes. With FpacAnnounce = yes in
+	  fpac.conf (default no), fpacrtd sends an FPAC announcement, a UI
+	  frame from its L3 callsign to QST-0 on the ports of its
+	  neighbours, at start and every 30 min (+/- 2 min):
+	  "FPAC/1 L2=... L3=... NUA=... V=... RT=1". With
+	  FpacDiscover = yes (the default; ask or no), a node heard this
+	  way and unknown to fpac.nodes is accepted provisionally: fpacrtd
+	  sets the kernel route to its address, calls it as a
+	  "Route = yes" neighbour, answers with its own announcement sent
+	  to that node only, and keeps it in fpacrt.discovered across
+	  restarts. The sysop invalidates it with "fpacrtd -x CALL"
+	  (session closed, route removed, the node is listed in
+	  fpacrt.refused), accepts it again with "fpacrtd -a CALL", and
+	  lists the nodes with "fpacrtd -l"; the running daemon is told by
+	  SIGUSR1. With ask, a heard node waits in fpacrt.pending for
+	  "fpacrtd -a". A node is not accepted when its address has a route
+	  in fpac.routes, belongs to or is in the block of another
+	  neighbour, nor beyond 8 provisional nodes. A node heard
+	  from its own callsign is accepted even when another neighbour
+	  announces its address (a warning is logged): the learned route is
+	  replaced by its direct route, which dest_update() then keeps. A
+	  neighbour of fpac.nodes that is heard while its session is down
+	  is called at once. A new node whose only
+	  neighbour is F6BVP-12 was found, joined and given its routes in
+	  about a minute, with nothing written on F6BVP-12 (test node
+	  F4KLO-12, 2026-11-16). fpacrtd no longer exits when only
+	  FpacAnnounce or FpacDiscover is set.
+
+	* fpacrtd: after a failed call or a lost session, a neighbour is
+	  called again after 1 min, then 5 min, and only then every 30 min
+	  as before; a session that stayed up 10 min resets the count. The
+	  first call after a restart often fails: the link to the neighbour
+	  is not restarted yet, so the kernel sends the call on a less
+	  specific route (to another node, which clears it) while it brings
+	  that link up. A new node whose only neighbour is the node that
+	  restarted stayed without routes for 30 min (test node F4KLO-12
+	  behind F6BVP-12, 2026-11-16); it is now joined again within
+	  about a minute. The log gives the cause and diagnostic of the
+	  Clear Request and the delay before the next call.
+
+	* fpacnode: in the Routes command, the station shown for the address
+	  of a direct neighbour unknown to the White Pages ("CALL-?") is now
+	  taken from the first word of Path in its Node block, in upper
+	  case, and no longer from the Node name, which is only a label: a
+	  block "Node = we4nc" showed "we4nc-?" (seen on VK7HDM-4,
+	  2026-11-15).
+
+fpac (4.2-rc3)
+
+	* fpac-node-setup (new script, installed in /usr/local/sbin): writes
+	  the minimal configuration of a new node from a few answers
+	  (callsigns, ROSE address, IP and UDP port, locator, direct
+	  neighbours), asked on the terminal or read from a file (-a).
+	  fpac.routes stays empty: fpacrtd sets the route to each
+	  "Route = yes" neighbour and learns the rest; a neighbour without
+	  fpacrtd gets the one route it needs. In ax25ipd.conf the routes
+	  whose SSID is 0 go last, as they catch every SSID of their
+	  callsign. Also writes fpac-node-start, fpac-node-stop and
+	  fpac-node.service (started after time-sync.target), saves the
+	  files already there, and prepares to-send-to-neighbours.txt with
+	  the lines each neighbour adds. -d DIR writes under DIR to try it.
+	  Tried on the test node F4KLO-12 and against the hand-made
+	  configuration of f6bvp-6 (2026-11-15).
+	* fpacnode: the messages "Trying", "Connected to", "Failure with"
+	  and "Disconnected from" show the whole ROSE path again. The name
+	  was built in User.dl_name (31 characters), and a second digi was
+	  cut ("F6BVP-14 @ 2080,175512 F6BVP-5 "). It is now built in a
+	  buffer of 128 characters for the messages; User.dl_name gets it
+	  cut to its field, as the record shared with the other sessions
+	  (Users command) keeps its layout.
+	* fpacnode: "Connect CALL via DIGI" for a callsign of the White
+	  Pages now goes through DIGI. The White Pages branch put the
+	  address and the digis of the record in place of the words typed
+	  after "via", and DIGI was dropped without a word (the ROSE call
+	  request went with the digi of the record, or none). The digis
+	  typed come first now (6 at most), and fpacnode says so when the
+	  record had a digi of its own; without "via", or with nothing
+	  after it, the digis of the record are used as before. Both White
+	  Pages branches (node and user record) share wp_route_args().
+	  Checked on the test node F4KLO-12 (2026-11-15): "c F6BVP-12 via
+	  F6BVP-9" sends the call request "to F6BVP-12 @2080,835201 via
+	  F6BVP-9" (listen), without the digi before.
+	* fpad, libwp.c: fpad no longer gives up at start when fpacwpd is
+	  not ready. wait_for_local_wp() measured its 6 s with time(): a
+	  Raspberry Pi has no battery clock, starts from the time it was
+	  stopped, and NTP moves the clock forward at boot. On F6BVP-10
+	  (2026-11-15, after a power cut) the clock jumped 4.5 min while
+	  fpad waited, fpad gave up 1 s after fpacwpd started ("Cannot open
+	  WP service", "FPAD aborting") and the node stayed down for an
+	  hour. The wait now uses CLOCK_MONOTONIC (new wp_monotonic(),
+	  wp.h), and no longer loops without sleeping when /proc/net/rose
+	  cannot be read. If the White Pages still cannot be opened, fpad
+	  goes on without them and tries again in 10 s, then every 60 s;
+	  select() wakes up every 5 s while they are closed, and the retry
+	  also uses the monotonic clock.
+	* fpacrtd: a neighbour of fpac.nodes marked "Route = yes" gets a
+	  kernel route to its own address (mask 10) when fpacrtd starts,
+	  so that a new node needs no line in fpac.routes. Without it,
+	  fpacrtd could not call the neighbour, and the kernel ignored the
+	  ROSE frames of a neighbour that no route used, as it was not in
+	  rose_neigh (found on the test node F4KLO-12, 2026-11-15). A route
+	  of fpac.routes, or one through another neighbour, is left alone;
+	  a Node whose Path goes through digipeaters gets none (logged).
+	  The route is kept when fpacrtd stops and taken over when it
+	  starts again: removing it would take the neighbour out of the
+	  kernel, with every circuit through it. dest_update() no longer
+	  learns a second route to the neighbour's own address from the
+	  neighbour itself.
+
+fpac (4.2-rc2)
+
+	* fpacnode, gateway.c: the Connect command no longer overflows or
+	  stops on what the user types. do_connect(): the three argvp
+	  buffers of the default port fallback held 10 bytes and the word
+	  typed was copied into argvp[2] whatever its length (heap
+	  overflow); they are now ARGVP_LEN (64) long, filled by
+	  snprintf(). The DNIC of a country designator ("c CALL FRA
+	  175520") goes into country_dnic instead of being written over
+	  the 3 letters, which erased the first character of the address.
+	  connect_to(): a 3-digit argument that is no country ("c CALL 208
+	  175520") copied from the NULL of des2dnic(), and a DNIC or a
+	  country with no address after it ("c CALL 2080") took strlen()
+	  of NULL: both killed fpacnode; new messages "Unknown country
+	  designator" and "ROSE address missing after", translated in
+	  node/lang.c. User.dl_name and User.dl_port are filled by
+	  snprintf(): a ROSE connection through two or three digipeaters
+	  with an SSID went past the 32 bytes of dl_name and the C library
+	  stopped fpacnode ("buffer overflow detected").
+	* fpad: new_l3_connection() put the digipeaters of the caller, the
+	  DNIC, the address, this node and the digipeaters asked for at
+	  this end into the 8 of axconnect without a check (up to 15); the
+	  call is now refused and logged. new_l2_connection() refuses a
+	  path whose ROSE part has more than ROSE_MAX_DIGIS (6)
+	  digipeaters, and no longer reads index -1 of the path after a
+	  DNIC or a country given last. new_alias_connection() and
+	  new_appli_connection() no longer record in the White Pages a path
+	  of 7 or 8 digipeaters, which overflowed srose_digis[].
+	* fpacwpd: listening_handler() called getsockname() as the argument
+	  of an assert(), compiled out by NDEBUG: crossed connection
+	  requests were settled on an uninitialized address, and both
+	  sessions could be lost until the next try (30 minutes).
+	* configure.ac: version 4.2-rc2.
+
+fpac (4.2-rc1)
+
+	* gateway.c: the ROSE clear causes given by reason() ("No Route
+	  Opened for address specified"...) are shown through T(), with
+	  their French translations in node/lang.c; fpaclog keeps the
+	  English text.
+	* fpacnode: new command DOc (do_doc() in node/command.c) showing
+	  help/_doc.fr or help/_doc.en after UserLang, installed in
+	  FPAC_HELP_DIR; the names start with '_' so that "Help <cmd>"
+	  never picks them. New help file DOc.hlp. LANG_EN and LANG_FR
+	  move from node/lang.c to node/node.h.
+	* gateway.c: the "*** Failure with" and "*** Disconnected at"
+	  messages were the body of an else left over from a commented
+	  out debugging line; fpad.c: the "System facilities returned"
+	  messages are removed (SIOCRSGFACILITIES is not implemented by
+	  the kernel).
+	* The "DEBUG F6BVP" debugging leftovers are removed from fpad,
+	  fpacconf, fpacnode, gateway, fpacwpd, db, sockevent, libwp,
+	  listen and fpacroute. In new_l2_connection() the debugging
+	  syslog() had become the only statement under the if that keeps
+	  out of the White Pages a user reached through another node:
+	  wp_update_addr() is conditional again.
+
+	* fpacrtd: routes in both directions (specification, section 20).
+	  Feasibility condition in dest_best(): a neighbour is used only
+	  when the cost it announces is strictly lower than the reference
+	  distance of the destination (best cost we had), forgotten
+	  RT_HOLD (60 s) after the destination has no usable route left
+	  (dest_feasible()); in a triangle of announcing nodes, a lost
+	  route no longer makes two nodes fall back on each other. A cost
+	  that changes through the neighbour in use is announced after
+	  RT_TRIGGER_DELAY instead of with the next full table, 30 minutes
+	  later. New keyword RouteNeighbours (default no): with
+	  RouteAnnounce, a node announces at cost 1 the address of a
+	  neighbour of fpac.nodes that the kernel routes through that
+	  neighbour while its link is open (adj_scan()), e.g. F3KT for
+	  F5ZHO-8. A learned route to the address of one of our own
+	  direct neighbours is not installed while that link is open.
+	  Checked first on a simulation of our eight nodes: no loop after
+	  five kinds of failure with a hold of 20 s or more.
+	* fpacrtd: RouteWp uses again a record relayed by a neighbour that
+	  learns from us when the node is in a block of addresses (same
+	  DNIC and first five digits, ROSE mask 9, RT_BLOCK_DIGITS) that
+	  belongs to that neighbour alone, shared neither with this node
+	  nor with another neighbour (in_neigh_block()): such a node stands
+	  behind the neighbour, which does not learn it from us. Without it, declaring F3KT as a
+	  learner would have cost f6bvp-8 its route to F3KT-6 (2080444503
+	  via F3KT-11 2080444501). The loops of 2 Nov 2026 stay blocked.
+	* fpacnode: new NNetrom command (NN is enough), the NetRom
+	  neighbours of /proc/net/nr_neigh (do_nnetrom(), node/command.c).
+	  Same columns as the kernel file; in colour, the quality follows
+	  the rule of NEtrom, the failed count turns red once it reaches
+	  link_fails_count, the callsign takes the "netrom connected"
+	  colour when the AX.25 link to the neighbour is up and the new
+	  "neigh_idle" colour of [netrom] in fpacnode.colors (default
+	  light yellow, new colour name jaune_clair, 256-colour palette)
+	  when there is none (/proc/net/ax25, nr_neigh_link_state()),
+	  and a neighbour whose AX.25 link is awaiting
+	  connection is marked "SABM n/N". It replaces the external
+	  commands NRNEigh / NR_NEigh (cat /proc/net/nr_neigh) of
+	  fpac.conf, which can be removed, as NRNOdes / NR_NOdes: NEtrom
+	  already lists /proc/net/nr_nodes. New help file NNetrom.hlp.
+	* fpacrtd: RouteWp no longer uses a White Pages record relayed by a
+	  neighbour we announce our routes to. Such a neighbour takes its
+	  routes from us and may send the call back: on 2 Nov 2026 f6bvp-8
+	  routed F3KT-6 through f6bvp-12 and F5ZHO-8 through f6bvp-10,
+	  which both route 2080 through f6bvp-8 (loop). The provenance
+	  seen before is kept, or no route is made, and the log says so
+	  (specification, section 19, point 3).
+	* wpmaint: a record marked deleted is erased on the night it reaches
+	  the erase delay (-e, 7 days), no longer one night later. wpmaint
+	  stamps del_date itself when the nightly cron runs, a few seconds
+	  after the hour; exactly 7 days later the next run starts a few
+	  seconds before that stamp and kept the record one more day (F3KT
+	  and F6CNB, 30 Oct 2026: 38 records). The erase limit is now one
+	  hour earlier (ERASEMARGIN).
 	* fpacwpd, wpmaint: a White Pages file written with a 32-bit time_t
 	  is converted instead of being lost. wp_t starts with a time_t, so
 	  a 32-bit system that moves to a 64-bit time_t (Debian 13 "trixie"
@@ -26,6 +560,124 @@ fpac (4.1.6-rc12)
 	  old 32-bit time_t system. The file only lists the sessions in
 	  progress, so nothing is lost. The check is now done under the
 	  lock.
+	* fpacnode: under a route whose neighbours are all Closed, the
+	  Routes command adds a line "-> via <neighbour>" naming the
+	  neighbour the call will really go through, or "-> no open route"
+	  when the kernel has none. A Closed route did not tell that the
+	  kernel falls back on another neighbour or on a less specific
+	  route (rose_get_neigh()): from F6CNB, the route to 2080444501
+	  was shown Closed while the call to F3KT went through the DNIC
+	  route 2080. The neighbour is found by rose_predict_route(), as
+	  for "Routes <address>".
+	* fpacnode: Routes shows the neighbour of the "->" line in the
+	  Route column with its own state, Opened in green or Closed in
+	  red as for the neighbours above it, the arrow standing in the
+	  middle of the Connect column. The kernel may take a closed
+	  neighbour that is not in failure (it sends a RESTART first), so
+	  the state is read from the neighbour, not assumed. The line is
+	  left out when it would name one of the route's own neighbours,
+	  which the line above already shows (f6bvp-8: 9 such lines for
+	  22 routes).
+	* fpacnode: in the Connect column of Routes, a node missing from
+	  the White Pages is shown as its station followed by "-?" (for
+	  example F5KTR-?) when its address is that of an adjacent node
+	  of fpac.nodes, instead of a bare "?". The SSID stays unknown:
+	  fpac.nodes holds the L3 callsign of the neighbour, not the one a
+	  user connects to.
+	* fpacnode: the Nodes command (N) tells which nodes can be called
+	  now. A node that no open neighbour leads to - no route covering
+	  its address has a restarted neighbour, the first pass of
+	  rose_get_neigh() - is shown in brackets, for example
+	  (VK7HDM-4): the call would most likely fail. With colours, the
+	  callsign is green or red on the normal background, set by the
+	  new section [noeuds] of fpacnode.colors (joignable, injoignable).
+	  The callsign field is 11 wide, so that the longest callsign in
+	  brackets keeps the columns (72 columns). From F6CNB, F6BVP-6
+	  (2090) and VK7HDM-4 (5050) came out in brackets: F6CNB has no
+	  route to these DNIC.
+	* fpacnode: new QSl command (QS is enough), a QSL card confirming
+	  the connection of the user to the node (node/qsl.c). The card is
+	  shown as text in the session: callsign of the user, date and
+	  time in UTC, then what Status shows down to the FPAC version.
+	  With QslDir and QslUrl set, the new helper fpacqsl (Python,
+	  python3-pil) also draws it as one JPEG - the picture of the node
+	  above, the text below - in a directory served by a web server,
+	  and the user is given the link. The keywords QslDir, QslUrl,
+	  QslImage and QslKeep are read by fpacnode itself in fpac.conf,
+	  then in fpacqsl.conf; the front picture is QSL_fpac.jpg by
+	  default. Cards older than QslKeep days (30) are erased, a user
+	  asking again within 10 minutes gets the same card, and no image
+	  is made beyond 500 cards. Requests are logged in fpac/qsl.log.
+	  ax25d starts fpacnode with SIGCHLD ignored: it is set back to
+	  its default while the helper runs, or waitpid() never saw it end.
+	* New help file QSl.hlp and user guide doc/qsl.txt (English and
+	  French).
+	* fpacwpd: the deleted records older than WP_OBSOLETE (14 days) are
+	  left out of the vectors (db_compute_vector(), wp/db.c). They are
+	  neither sent nor accepted between nodes, yet they counted in the
+	  checksums: two nodes that had marked or erased such a record on
+	  different days logged "Vectors still differ" every hour until
+	  both had erased it. The vector version becomes 0x112
+	  (WP_VERSION); 0x111 is kept as WP_VERSION_OLD.
+	* fpacwpd: a neighbour still running FPAC 4.1 closes the session on
+	  a vector that is not 0x111. A vector request is now answered in
+	  the version it came in, and each adjacent is spoken to in the
+	  old version once it has hung up on a request in the new one
+	  (new fields old_vectors, vector_pending and old_probe_date of
+	  struct wp_adjacent). A vector 0x112 received from it switches
+	  back to the new version, which is also tried again once a week.
+	* fpacwpd: a record that is not deleted and is older than WP_MAXAGE
+	  (30 days, new in lib/wp.h) is neither sent to nor accepted from
+	  another White Pages server (new db_stale_live(), wp/db.c), and
+	  is left out of the 0x112 vectors like the obsolete deleted
+	  records. A node that never purges its White Pages gave back every
+	  night the records the other nodes had marked deleted, then erased
+	  seven days later: they came back valid with their old date, and
+	  the cycle started again (50 records held by VK7HDM, 2026-10-22).
+	  WP_MAXAGE is the delay of the nightly "wpmaint -d 30"; a node
+	  record is dated again at least every 7 days. A record set by
+	  wpedit or by a local client is not concerned.
+	* fpacrtd: a DNIC declared with RouteOrigin is announced only while
+	  its exit link is open, that is while a neighbour of its route in
+	  fpac.routes is restarted in the kernel (new kernel_exit_open()).
+	  The kernel lets a call in transit leave only through an open
+	  neighbour, so a DNIC announced over a closed exit led nowhere on
+	  the nodes that had learned it. The state is checked every minute;
+	  the DNIC is withdrawn when the link closes and announced again
+	  when it reopens, with a line in the log. The link with the
+	  neighbour the announcement goes to does not count. "fpacrtd -t"
+	  shows the state of each exit link.
+	* fpacrtd: new daemon, dynamic ROSE routes (route/fpacrtd.c). Each
+	  node announces to its direct neighbours the destinations it can
+	  reach - full node addresses and whole DNICs - learns the ones it
+	  lacks and installs them in the kernel. The routes of fpac.routes
+	  always keep the last word. The sessions are ROSE connections to
+	  the service callsign FPACRT; the cost is a number of hops, with a
+	  ceiling of 6; a full table is sent every 30 minutes and a route
+	  missing from 3 tables in a row is removed. Experimental.
+	* fpacrtd: new keywords RouteAnnounce, RouteLearn and RouteOrigin
+	  in fpac.conf, and Route = yes in the Node block of each neighbour
+	  that takes part. They are read by fpacrtd alone; without them the
+	  daemon exits at once and the node behaves as before.
+	* fpacrtd: a neighbour that stopped sending tables while its
+	  circuit stayed open kept its routes on the other nodes for ever,
+	  as ageing only counted the tables received. A session with a
+	  neighbour from which routes were learned is now closed after 90
+	  minutes without a full table, which removes those routes; the
+	  neighbour is called again 30 minutes later.
+	* fpacrtd: in verbose mode (-v) each full table sent or received
+	  is reported in the log with its number of routes.
+	* myfpac.sh: starts fpacrtd after flexd and stops it first, so that
+	  the learned routes are withdrawn while fpad is still running;
+	  fpacrtd is listed by "status".
+	* New manual page fpacrtd(1); the specification is installed with
+	  the documentation (doc/dynamic-routes.md, English and French).
+	* fpacrtd: refuses to start when another fpacrtd is already
+	  running on the node (lock held on fpac/fpacrtd.lock for the life
+	  of the daemon, released by the kernel even after kill -9). A
+	  second daemon purged the routes of the first one and both called
+	  the same neighbours; it happened when a script restarted AX.25
+	  without stopping fpacrtd. The -t option does not take the lock.
 
 fpac (4.1.6-rc11)
 

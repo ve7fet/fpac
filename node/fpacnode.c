@@ -126,6 +126,27 @@ int check_rose(void)
 }
 
 
+/*
+ * User.call holds 9 characters (F6BVP-15). F6BVP 2026-12-17: "-0" was added
+ * after a callsign of 8 or 9 characters without SSID, past the end of the
+ * field: the login line of a telnet session was enough. Such a callsign is
+ * cut to 7 characters, still too long to be accepted.
+ */
+static void set_user_call(const char *call)
+{
+	snprintf(User.call, sizeof(User.call), "%s", call);
+}
+
+static void add_user_ssid(void)
+{
+	char call[sizeof(User.call)];
+
+	if (strchr(User.call, '-') != NULL)
+		return;
+	snprintf(call, sizeof(call), "%.7s-0", User.call);
+	strcpy(User.call, call);
+}
+
 int main(int argc, char **argv)
 {
 	int s, yes;
@@ -189,24 +210,17 @@ int main(int argc, char **argv)
 	}
 
 	fpac_nr_config_load_ports();
-//DEBUG F6BVP NetRom port exists ?
-//	nr_config_load_ports();
-//	node_msg("NetRom port ? %s ", NrPort);
 
 	if (argc  > 1) { 
-		strncpy(User.call, strupr(argv[1]), 9);
-		User.call[9] = 0;
-		if (strstr(User.call, "-") == NULL)
-			strcat(User.call, "-0");
+		set_user_call(strupr(argv[1]));
+		add_user_ssid();
 	}
 
-//DEBUG F6BVP is it necessary ?
-	if (rs_config_load_ports() == 0) 
+	if (rs_config_load_ports() == 0)
 	{
 		fpaclog(LOGLVL_ERROR, "No ROSE port configured");
 		return 1;
 	}
-//
 
 	/* Add commands and sysop commands */
 	for (c = cfg.cmd ; c ; c = c->next)
@@ -265,7 +279,7 @@ int main(int argc, char **argv)
 		ptr = getenv("CALL_TCP");
 		if (ptr)
 		{
-			strcpy(User.call, ptr);
+			set_user_call(ptr);
 			paclen = ROSE_MTU;		/* 251 */
 			p = AX25_EOL;
 		}
@@ -311,7 +325,6 @@ int main(int argc, char **argv)
 
 	if (User.call[0] == 0) 
 	{
-		char str[80];
 		if (Colored)
 			tprintf("\nFPAC-Node %sv %s (built %s)%s %s%s\n\ncallsign: ", NodeColors.version, VERSION, __DATE__, NodeColors.node, HostName, ResetColor);
 		else
@@ -322,20 +335,19 @@ int main(int argc, char **argv)
 		if ((p = readline(User.fd)) == NULL)
 			logout("User disconnected");
 		alarm(0L);
-		strncpy(User.call, p, 9);
-		User.call[9] = 0;
+		set_user_call(p);
 		strlwr(User.call);
 
-		sprintf(str, "CALL_TCP=%s", User.call);
-		putenv(str);
+		/* setenv() keeps its own copy: putenv() was given a buffer
+		 * that ended with this block */
+		setenv("CALL_TCP", User.call, 1);
 	}
 
 	sprintf(NodeId,"%s", cfg.alt_callsign);
 
 /*	if ((p = strstr(User.call, "-0")) != NULL)
 		*p = 0; */
-	if (strstr(User.call, "-") == NULL)
-		strcat(User.call, "-0");
+	add_user_ssid();
 	strupr(User.call);
 
 	if (wp_check_call(User.call) == -1) 
@@ -367,12 +379,6 @@ int main(int argc, char **argv)
 		node_msg("%s %sv %s (built %s)%s for LINUX (help = h)", "FPAC-Node", NodeColors.version, VERSION, __DATE__, ResetColor);
  	else
 		node_msg("%s v %s (built %s) for LINUX (help = h)", "FPAC-Node", VERSION, __DATE__);
-
-
-// DEBUG F6BVP - Filled when remote FPAC client
-//	node_msg("User.ul_type %d User.ul_port %s \n", User.ul_type, User.ul_port);
-//	node_msg("User.ul_name %s User.call %s \n", User.ul_name, User.call);
-//
 
 
 	for (;;)

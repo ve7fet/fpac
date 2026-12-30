@@ -59,6 +59,7 @@ enum conf_kw
 	NOWP,
 	INETADDR,
 	LANGUAGE,
+	SYSOPNAME,
 	END
 };
 
@@ -98,6 +99,7 @@ kw_t kw[] =
 	{ "nowp", NOWP },
 	{ "inetaddr", INETADDR },
 	{ "language", LANGUAGE },
+	{ "sysopname", SYSOPNAME },
 	{ "end", END },
 	{ "", -1}	/* End of the table */
 };
@@ -239,12 +241,14 @@ static char *strclean(char *str)
 {
 	int len;
 
-	while (isspace(*str))
+	while (isspace((unsigned char)*str))
 		++str;
 
 	len = strlen(str);
 
-	while ((len > 0) && (!isgraph(str[len-1])))
+	/* Only blanks and control characters: isgraph() also removed the bytes
+	 * of an accented letter in UTF-8 ("SysopName = André" gave "Andr") */
+	while ((len > 0) && (((unsigned char)str[len-1] <= ' ') || (str[len-1] == 0x7f)))
 	{
 		str[len-1] = '\0';
 		--len;
@@ -645,6 +649,9 @@ int open_cfg(cfg_t *cfg, FILE *fptr, int first)
 				break;
 			case LANGUAGE:	/* F6BVP 2026-09-19: en | fr | auto */
 				strcpy_n(cfg->language, value, sizeof(cfg->language));
+				break;
+			case SYSOPNAME:	/* not "Sysop", which opens the block of sysop commands */
+				strcpy_n(cfg->sysop_name, value, sizeof(cfg->sysop_name));
 				break;
 			case CALLSIGN: /* this is the L3call of the node */
 				strcpy_n(cfg->callsign, value, sizeof(cfg->callsign));

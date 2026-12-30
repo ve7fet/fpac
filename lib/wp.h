@@ -11,6 +11,13 @@
 #define WP_VECTOR_SIZE	16
 #define WP_API_TIMEOUT	30	/* Timeout for access to wp server */
 #define WP_OBSOLETE 14		/* Days after deleted record is not accepted */
+/* Days after which a record that is not deleted is neither sent nor
+ * accepted between White Pages servers (FPAC 4.2). Same delay as the
+ * nightly "wpmaint -d 30": a node that never purges its White Pages
+ * would otherwise give back to the network every record the others
+ * have marked deleted and then erased. A node record is dated again
+ * at least every 7 days, so a node that runs keeps its record. */
+#define WP_MAXAGE 30
 
 #define WP_NODE_FLAG		1
 #define WP_REVERSE_FLAG		2
@@ -54,6 +61,9 @@ typedef struct {
 	 * depend on the local time_t width, which differs across the 32 and
 	 * 64-bit nodes on this network. */
 	unsigned char del_date[4];
+	/* F6BVP 2026-10-15: free[0..5] hold the provenance of the record --
+	 * LOCAL ONLY like del_date, never sent and not in the vector
+	 * checksum: see wp_get_origin() in libwp.c. */
 	char free[19];		/* For futur extension */
 } wp_t;
 
@@ -139,6 +149,7 @@ int wp_get(ax25_address *call, wp_t *wp);
 int wp_listen(void);
 int wp_open(char *);
 int wp_is_open(void);
+time_t wp_monotonic(void);	/* seconds of CLOCK_MONOTONIC, unmoved by NTP */
 int wp_open_remote(char *source_call, struct full_sockaddr_rose *remote, int non_block);
 int wp_receive_pdu(int s, wp_pdu *pdu);
 #ifndef extern	/* pad/fpad.c does '#define extern' to define globals in main;
@@ -165,5 +176,10 @@ void wp_free_list(wp_t **wp);
  * above. wp_set_del_date(wp, 0) clears it back to "unknown". */
 time_t wp_get_del_date(const wp_t *wp);
 void wp_set_del_date(wp_t *wp, time_t t);
+/* Provenance: ROSE address of the adjacent White Pages server the record
+ * was taken from. wp_set_origin(wp, NULL) clears it. wp_get_origin()
+ * returns 1 and fills addr when it is known, 0 otherwise. */
+void wp_set_origin(wp_t *wp, const rose_address *addr);
+int wp_get_origin(const wp_t *wp, rose_address *addr);
 
 #endif /* __WP_H */

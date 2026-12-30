@@ -1,19 +1,272 @@
-FPAC 4.1.6-rc12 — White Pages kept across a system upgrade (release candidate)
-==============================================================================
+FPAC 4.2.3 — safer fpacnode and yapp
+====================================
 
-  * On a 32-bit system moved to Debian 13 "trixie" (32-bit Raspberry
-    Pi OS, for instance), fpacwpd could no longer read its White Pages
-    file: it said "size error" and started again with an empty one.
-    fpacwpd and the nightly wpmaint now convert the old file by
-    themselves, and keep a copy of it (fpacwp3.dat.time32-<date>).
+  * fpacnode no longer stops a session on a very long word, a long
+    callsign, or an alias of fpac.conf that calls itself. It answers
+    with a message. Nothing changes in the commands.
 
-  * fpacwpd no longer replaces a damaged White Pages file with an
-    empty one. It keeps it aside (fpacwp3.dat.bad-<date>) and first
-    tries the copy fpacwp3.dat.old made by wpmaint.
+  * yapp no longer trusts the file name and the header sent by the
+    other station, and stops when that station leaves. A sysop who
+    uses YPUT should install this version.
 
-  * fpacnode no longer greets every user with ".../loggedin: Incorrect
-    size" when its list of logged-in users was written by another
-    system: the list simply starts again empty.
+  * fpacwpd announces in the White Pages the BBS and the DX cluster
+    that listen on the ROSE address of the node: "c f1oyp-3" now works
+    from every node, without the address. Nothing to configure.
+
+  * fpacwpd no longer answers with an error when a station connects
+    again with the same address: fpad stops logging "wp_set() error"
+    for it.
+
+  * New optional line in fpac.conf, "SysopName = ...": the Status
+    command shows the name of the sysop.
+
+  * fpac-node-setup keeps the answers of an interrupted dialogue,
+    requires the city, and asks for the name of the sysop.
+
+  * fpacshell bounds the answer to the password and its arguments.
+    "telnet <host>" without a port works on systems whose
+    /etc/services has no telnet line.
+
+  * doc/fpac-protocols.md (English and French) now describes what
+    fpacrtd does since 4.2.1 and 4.2.2: a node that did not answer is
+    tried again, and only the direct link to a neighbour counts.
+
+  * No configuration file has to be changed.
+
+FPAC 4.2.2 — fpacrtd fix, fpac-node-setup in French and English
+===============================================================
+
+  * fpacrtd tries again, after one hour then less and less often, a
+    discovered node that did not answer. Before, a short failure of
+    this node cut it off until the sysop typed fpacrtd -a. Nodes
+    already waiting (fpacrtd -l) need fpacrtd -a one last time.
+
+  * The configuration script of a new node, fpac-node-setup, speaks
+    French or English (option -l fr|en), and checks each answer as it
+    is typed. It also announces the new node, so that a neighbour
+    that accepts new nodes has nothing to add. Nodes already
+    configured have nothing to change.
+
+FPAC 4.2.1 — fpacrtd fix
+========================
+
+  * fpacrtd now announces to its other neighbours a neighbour reached
+    through the kernel route it set for it: a "Route = yes" node with
+    no line in fpac.routes, or a node accepted provisionally, is no
+    longer known only to the node that hears it.
+
+FPAC 4.2 — dynamic ROSE routes
+==============================
+
+This release gathers the six release candidates 4.2-rc1 to 4.2-rc6,
+listed below, and one more fix. 4.2-rc6 ran on the nine nodes of the
+network from 30 November 2026 without a fault.
+
+  * Dynamic ROSE routes: the new daemon fpacrtd learns the routes from
+    the direct neighbours, sets the kernel route to each neighbour
+    marked "Route = yes", and can find a new node by itself
+    (FpacAnnounce, FpacDiscover, sysop command HNodes). Nothing changes
+    on a node that does not ask for it. See fpacrtd(1),
+    doc/dynamic-routes.md and doc/fpac-protocols.md (new: what FPAC
+    sends on the air, in English and French).
+
+  * Safer sysop access: SYSop no longer accepts the password in plain
+    text; the MD5 key works on 64-bit nodes; new program fpacmd5. The
+    example fpac.conf no longer gives a root shell from the radio.
+
+  * New node commands: DOc, NNetrom, QSl; HELP and the reasons of a
+    failed ROSE call in French. New setup script fpac-node-setup.
+
+  * Many fixes on what users type (Connect), on fpad at boot and with
+    fewer than ten ROSE interfaces, on the monitor, and on the White
+    Pages exchange.
+
+  * New in 4.2: fpacwpd leaves an old White Pages record out of the
+    vectors at the same second as the nightly "wpmaint -d 30" marks it
+    deleted. Nodes doing their maintenance at different hours no
+    longer have different vectors for a day ("Vectors still differ").
+
+FPAC 4.2-rc6 — dynamic ROSE routes (release candidate, experimental)
+====================================================================
+
+  * fpacrtd no longer calls for ever a node heard on a port that
+    refuses us: after three refused sessions it goes back to the
+    sysop (fpacrt.pending), as with FpacDiscover = ask. Its direct
+    route waits for its answer when another neighbour already leads
+    to it. The minute check of the routes no longer adds the same
+    route again every minute ("is no longer in the kernel").
+
+  * fpad no longer fails to start when the rose module makes fewer
+    than ten interfaces (rose_ndevs below 10 in /etc/modprobe.d).
+    It stopped with "cannot find free ROSE device" and the node did
+    not work.
+
+FPAC 4.2-rc5 — dynamic ROSE routes (release candidate, experimental)
+====================================================================
+
+  * Becoming sysop: SYSop no longer accepts the password in plain
+    text, which went on the air. Answer with the 5 characters at the
+    positions given, or with the MD5 key. The MD5 key was always
+    refused on 64-bit nodes (x86_64, aarch64): it is now right. The
+    new program fpacmd5 works out the answer on the sysop's own
+    machine. A refused answer is now told.
+
+  * fpac.conf: the line "SYSop = fpacshell" is commented out in the
+    example. It gave a root shell from the radio. Existing fpac.conf
+    files are not changed: sysops are advised to comment it out.
+
+  * fpacnode: HELP in French when the session is in French (37 help
+    files translated); in sysop mode, "?" shows the sysop commands in
+    colour.
+
+  * aprslist no longer writes to its terminal as a daemon (issue #11);
+    wpedit accepts only -c and -v (issue #14).
+
+FPAC 4.2-rc4 — dynamic ROSE routes (release candidate, experimental)
+====================================================================
+
+  * Discovery of new nodes. With "FpacAnnounce = yes" in fpac.conf,
+    fpacrtd announces its node to its neighbours every 30 minutes. A
+    node that hears the announcement of an unknown node accepts it
+    provisionally, sets the route to it and calls it: a new node whose
+    only neighbour runs FPAC 4.2 is joined in about a minute, with
+    nothing to write on that neighbour. "FpacDiscover = ask" waits for
+    the sysop instead, "FpacDiscover = no" turns discovery off.
+    FpacAnnounce is off by default: nothing changes on a node that does
+    not set it.
+
+  * fpacnode: new sysop command HNodes (HN) lists the nodes found this
+    way, and accepts ("HN CALL") or refuses ("HN -X CALL") them. The
+    same is done from the shell with "fpacrtd -l", "-a CALL" and
+    "-x CALL".
+
+  * fpacrtd calls a lost neighbour again after 1 minute, then 5
+    minutes, and only then every 30 minutes as before. After a restart,
+    a node is joined again within about a minute instead of half an
+    hour.
+
+  * fpacnode: the Routes command shows the callsign of a direct
+    neighbour unknown to the White Pages in upper case and taken from
+    its Path, no longer the label of its Node block (a block
+    "Node = we4nc" showed "we4nc-?").
+
+  * monitor no longer freezes when its window is resized or the screen
+    is switched off.
+
+FPAC 4.2-rc3 — dynamic ROSE routes (release candidate, experimental)
+====================================================================
+
+  * A new node needs no fixed route: fpacrtd sets the kernel route to
+    each neighbour marked "Route = yes" in fpac.nodes. Before, a line in
+    fpac.routes was still needed for each neighbour, or fpacrtd could
+    not call it and the kernel ignored its ROSE frames.
+
+  * New script fpac-node-setup: it asks for the callsigns, the ROSE
+    address, the IP address and UDP port, the locator and the direct
+    neighbours, and writes the whole configuration of a new node, the
+    start and stop scripts and a systemd service. It also writes the
+    lines each neighbour must add to its own configuration.
+
+  * fpad no longer stops at boot when fpacwpd is a little late. On a
+    Raspberry Pi, which has no battery clock, the clock jumps forward
+    when it is set from the network, and fpad gave up waiting for the
+    White Pages: the node stayed down. fpad now goes on and connects to
+    the White Pages a few seconds later.
+
+  * fpacnode: "Connect CALL via DIGI" uses the digipeaters typed, even
+    for a callsign found in the White Pages, and the connection
+    messages show the whole ROSE path.
+
+FPAC 4.2-rc2 — dynamic ROSE routes (release candidate, experimental)
+====================================================================
+
+  * fpacnode: the Connect command no longer stops the session on what
+    is typed: a very long callsign, a 3-digit "country" that does not
+    exist ("c CALL 208 175520"), a DNIC or a country with no address
+    after it ("c CALL 2080"), or a ROSE connection through two or three
+    digipeaters with an SSID. "c CALL FRA 175520" keeps its address.
+
+  * fpad: a call carrying more digipeaters than an AX.25 path (8) or a
+    ROSE address (6) can hold is refused, instead of being copied past
+    the end of the address.
+
+  * fpacwpd: two nodes calling each other at the same time (at 03:00,
+    when every node restarts fpacwpd) keep one session, chosen on their
+    real addresses; both could be lost for 30 minutes.
+
+FPAC 4.2-rc1 — dynamic ROSE routes (release candidate, experimental)
+====================================================================
+
+  * In French, the reason of a failed ROSE call is translated too
+    ("Aucune route ouverte vers l'adresse demandée" instead of "No
+    Route Opened for address specified", and the other causes).
+
+  * New command "DOc" (DO) in fpacnode: a short description of what
+    the node offers, with examples (finding a station in the White
+    Pages, connecting by callsign alone or to a ROSE address, the main
+    commands), in English or French after LAng. The texts, _doc.en and
+    _doc.fr, are installed in the help directory; the sysop may adapt
+    them.
+
+  * fpad again leaves out of the White Pages a user who reached the
+    node through another node, as FPAC 3.27 did: a debugging line had
+    made the update unconditional. The debugging leftovers marked
+    "DEBUG F6BVP" are removed, with the messages fpad logged on every
+    connection and disconnection.
+
+  * New daemon fpacrtd: a node can learn ROSE routes from its direct
+    neighbours instead of having every one of them written by hand in
+    fpac.routes. Node addresses and whole DNICs are exchanged; the
+    routes of fpac.routes always keep the last word.
+
+  * "DNic" (DN) now also lists the DNICs of the kernel routing table,
+    so the countries reached through routes learned by fpacrtd show
+    up, not only those written in fpac.routes.
+
+  * LISten and MONitor (monitor, listen) are refused in a session that
+    comes in over AX.25, NetRom or ROSE: the monitor saw its own output
+    go out on the link it watched and made a storm without end (about
+    2000 frames/s between two nodes). The local console and telnet may
+    still run them.
+
+  * MONitor typed without a port watches the first port of axports and
+    says so, with the list of the ports; a port that axports does not
+    know is refused with the same list.
+
+  * fpacwpd sends at once every White Pages message to its neighbours.
+    The last message of a vector exchange could stay in a send cache
+    until any other client came, sometimes for a long time: a local
+    "S" in fpacnode was enough to make it leave.
+
+  * Nothing changes on a node that does not ask for it: the feature
+    is off until RouteAnnounce or RouteLearn is set in fpac.conf, and
+    a neighbour takes part only with "Route = yes" in its Node block.
+    Write it only for a neighbour that runs fpacrtd.
+
+  * See the fpacrtd(1) manual page and doc/dynamic-routes.md.
+
+  * New NNetrom command in the node (NN is enough): the NetRom
+    neighbours, with their quality and failed links; in colour, the
+    callsign shows whether the link to the neighbour is up. Sysops can
+    remove the external commands NRNEigh and NRNOdes (cat of
+    /proc/net/nr_neigh and nr_nodes) from fpac.conf: NNetrom and
+    NEtrom do the same job.
+
+  * New QSl command in the node (QS is enough): a QSL card confirming
+    your connection, shown as text in the session. A sysop who has a
+    web server can also have it made as an image - the picture of the
+    node on the front, the details on the back - and the node gives
+    the link to download it. See doc/qsl.txt; the image needs the
+    python3-pil package.
+
+  * White Pages: a valid record older than 30 days is no longer
+    exchanged between nodes. A node that never purged its White Pages
+    used to give back to the whole network, every week, the old
+    records the other nodes had deleted. Run the nightly
+    "wpmaint -d 30" on every node all the same.
+
+  * wpmaint erases a deleted record on the night it reaches the
+    7-day delay, no longer one night later.
 
 FPAC 4.1.6-rc11 — fpad survives a lost interface (release candidate)
 ====================================================================

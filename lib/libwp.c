@@ -43,19 +43,33 @@ static ax25_address *call_clean(ax25_address *call)
 	return(call);
 }
 
+/* Seconds of a clock that NTP does not move: a Raspberry Pi has no
+ * battery clock and starts from the time it was stopped, then jumps
+ * forward when the time is synchronised. Measured with time(), a wait
+ * of a few seconds could end at once (F6BVP-10, 2026-11-15: fpad gave
+ * up 1 s after fpacwpd started, the clock having jumped 4.5 min). */
+time_t wp_monotonic(void)
+{
+	struct timespec ts;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+		return time(NULL);
+	return ts.tv_sec;
+}
+
 static int wait_for_local_wp(int timeout)
 {
 	struct proc_rs *rp, *rlist;
-	time_t temps = time(NULL);
+	time_t temps = wp_monotonic();
 	time_t timer = temps + timeout;
 
 	while (timer > temps) {
-		temps = time(NULL);
+		temps = wp_monotonic();
 
 		if ((rlist = read_proc_rs()) == NULL) {
 			if (errno) perror("FPAC: wait_for_local_wp() read_proc_rs");
-		continue;
-/*		return -1;*/
+			sleep(1);	/* was a busy loop */
+			continue;
 		}
 
 		for (rp = rlist; rp != NULL; rp = rp->next) {
@@ -772,14 +786,11 @@ int wp_listen(void)
 	int fd;
 	char *rs_addr;
 
-//DEBUG F6BVP
 	memset(&rose, 0x00, sizeof(struct full_sockaddr_rose));
-//
 	rose.srose_family = AF_ROSE;
 	rose.srose_ndigis = 0;
 	ax25_aton_entry("WP", rose.srose_call.ax25_call);
 	if (!wp_debug) rs_addr = rs_get_addr(NULL);
-// Was rose1. Bug ? F6BVP
 	else rs_addr = rs_get_addr("rose0");
 
 	if (!rs_addr) return -1;
@@ -1262,4 +1273,30 @@ void wp_set_del_date(wp_t *wp, time_t t)
 	wp->del_date[1] = (unsigned char)((v >> 8) & 0xff);
 	wp->del_date[2] = (unsigned char)((v >> 16) & 0xff);
 	wp->del_date[3] = (unsigned char)((v >> 24) & 0xff);
+}
+
+/* F6BVP 2026-10-15: provenance of a record, for the routes drawn from
+ * the White Pages (fpacrtd, RouteWp). Local only, like del_date: libwp
+ * packs wp_t field by field on the wire and never sends free[], and the
+ * vector checksum covers date and address only. free[0] marks the
+ * field as set, free[1..5] hold the ROSE address of the adjacent. */
+#define WP_ORIGIN_MARK	'P'
+
+void wp_set_origin(wp_t *wp, const rose_address *addr)
+{
+	if (addr == NULL)
+	{
+		memset(wp->free, 0, 1 + sizeof(addr->rose_addr));
+		return;
+	}
+	wp->free[0] = WP_ORIGIN_MARK;
+	memcpy(&wp->free[1], addr->rose_addr, sizeof(addr->rose_addr));
+}
+
+int wp_get_origin(const wp_t *wp, rose_address *addr)
+{
+	if (wp->free[0] != WP_ORIGIN_MARK)
+		return 0;
+	memcpy(addr->rose_addr, &wp->free[1], sizeof(addr->rose_addr));
+	return 1;
 }

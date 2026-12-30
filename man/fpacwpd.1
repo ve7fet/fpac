@@ -15,6 +15,16 @@ initiated through a user connect issue, or when receiving a WP vector command re
 adjacent node. WP data exchange between this node and the neighboring nodes is controlled by 
 .B fpacwpd.
 .P
+Besides the record of the node itself,
+.B fpacwpd
+announces the local services, such as a BBS or a DX cluster, that listen on the ROSE address of the
+node (a {CALLSIGN VIA rose0} section of ax25d.conf, for instance). They are read from
+.I /proc/net/rose
+every two minutes and get a user record, dated again every seven days. There is nothing to configure.
+A record removed with
+.BR wpedit (1)
+comes back after seven days if the service still listens. Passive mode announces no service.
+.P
 The options can be specified in the start up script, or run from the command line when debugging.
 .SH OPTIONS
 .TP 20

@@ -11,6 +11,16 @@
 #
 # Address is 1 to 6 digits, using hierarchy
 #
+# Up to 3 routes for the same address, one per line. The file is read from
+# the bottom to the top: the LAST line is the primary route, the lines
+# above it are the backup routes. Below, 2080 goes through F3KT-11 first,
+# and through F6BVP-9 when F3KT-11 does not answer. See man fpac.routes.
+#
+# Jusqu'a 3 routes pour une meme adresse, une par ligne. Le fichier est lu
+# de bas en haut : la DERNIERE ligne est la route principale, les lignes
+# au-dessus sont les routes de secours. Ci-dessous, 2080 passe d'abord par
+# F3KT-11, et par F6BVP-9 si F3KT-11 ne repond pas. Voir man fpac.routes.
+#
 Routes
 DNIC	= 0
 2080    = F6BVP-9

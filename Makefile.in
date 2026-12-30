@@ -344,7 +344,7 @@ edit = sed \
 	-e 's|@ax25localstatedir[@]|$(AX25_LOCALSTATEDIR)|g'
 
 CLEANFILES = $(pathheader)
-SUBDIRS = lib cfg man monitor node flex pad tcp wp tools stats doc help scripts etc
+SUBDIRS = lib cfg man monitor node flex pad tcp wp route tools stats doc help scripts etc
 EXTRA_DIST = pathnames.h.in fpac.spec ChangeLog.fr NOUVELLES \
 	attic/README attic/fpacwdog.c attic/fpacwdog.1 \
 	attic/calld.c attic/calld.1 attic/mon_tcp.c attic/remote.1

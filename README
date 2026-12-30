@@ -7,6 +7,14 @@ https://github.com/ve7fet/fpac
 There are even more updates and Release Candidates available from here  :
 http://f6bvp.org/ax25-libraries-utilities-applications/
 
+INSTALLING OR UPDATING WITHOUT A DESKTOP (text mode, SSH)
+========================================================
+
+Ubuntu Server, Debian without a desktop, Raspberry Pi OS Lite, remote machine:
+    doc/headless-node.md       http://f6bvp.org/fpac-headless.html
+Machine sans bureau, administree a distance :
+    doc/headless-node.fr.md    http://f6bvp.org/fpac-sans-bureau.html
+
 VERIFYING DOWNLOADS FROM f6bvp.org (minisign)
 =============================================
 
@@ -32,7 +40,7 @@ The key is NEVER fetched automatically by the scripts: install it by hand, once
 per host.
 
     updfpac.sh     installs the current stable release   (4.1.5)
-    updfpac-rc.sh  installs the current release candidate (4.1.6-rc12)
+    updfpac-rc.sh  installs the current release candidate (4.1.6-rc11)
 
 You may read Linux FPAC-HOWTO
 https://www.f6fbb.org/fpac/doc/FPAC-HOWTO.html
@@ -58,11 +66,14 @@ fpacwpd		The white pages database server daemon
 fpacstat	computes the traffic statistics of the trunks
 fpacroute	daemon for the Trace (traceroute) command of the node
 flexd		Downloads and handles the Flexnet destinations database
+fpacrtd		(4.2) announces ROSE routes to the direct neighbours and learns theirs
+		(dynamic routes, see man fpacrtd and doc/dynamic-routes.md)
 
 Node and user access
 
 fpacnode	The FPAC node client
-fpacshell	(node) Runs a shell with MD5 protection (SYSop command)
+fpacshell	(node) Runs /bin/sh (root) behind the SYSop password; not enabled
+		in fpac.conf, see man fpacshell
 yapp		(node) Uploads or downloads files with the YAPP protocol
 call_tcp	(node) Links a user of the node to the telnet port of a BBS
 
@@ -85,6 +96,7 @@ versions	lists the versions of the installed AX.25 applications and tools
 monitor		Simple monitoring tool (AX.25, NetRom, ROSE, IP frames)
 aprslist	lists the APRS stations heard and sends APRS beacons
 calibrate	sends a sequence of UI frames to a port (transmitter test)
+fpacmd5		works out the MD5 answer to the SYSop challenge (sysop side)
 mailbbs		Simple mailer to send Fpac's service messages to a BBS
 
 Set aside: fpacwdog, calld and mon_tcp are no longer built nor installed

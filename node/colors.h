@@ -47,6 +47,11 @@ typedef struct {
     /* [netrom] */
     char netrom_connected[COLOR_LEN]; /* voisin NET-ROM joignable       */
     char netrom_idle[COLOR_LEN];      /* voisin non joignable (-----)   */
+    char netrom_neigh_idle[COLOR_LEN];/* NNetrom : voisin sans liaison  */
+
+    /* [noeuds] liste de la commande Nodes */
+    char noeud_joignable[COLOR_LEN];  /* un voisin ouvert y mene        */
+    char noeud_injoignable[COLOR_LEN];/* aucun voisin ouvert            */
 
     /* [qualite] */
     char qualite_bonne[COLOR_LEN];  /* qualité > 50 %                   */
@@ -56,6 +61,9 @@ typedef struct {
     /* [indicateurs] */
     char ind_oui[COLOR_LEN];        /* ex : restart = yes               */
     char ind_non[COLOR_LEN];        /* ex : restart = no                */
+
+    /* [commandes] liste de la commande « ? » */
+    char sysop[COLOR_LEN];          /* commandes réservées au sysop     */
 
 } node_colors_t;
 

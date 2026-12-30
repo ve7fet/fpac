@@ -472,7 +472,6 @@ int main(int argc, char **argv)
 	char buffer[BUFLEN];
 	struct timeval timeval;
 	time_t wp_timeout = 0L;
-	time_t temps;
 	struct hostent *hp = NULL;
 	struct full_sockaddr_rose wp;
 	struct rose_facilities_struct facilities;
@@ -580,8 +579,6 @@ int main(int argc, char **argv)
 		return 1;
 	}
 */
-	temps = time(NULL);
-
 	/* Open AX25 L2 sockets */
 	for (p = cfg.port ; (p != NULL) ; p = p->next)
 	{
@@ -683,41 +680,22 @@ int main(int argc, char **argv)
 		syslog(LOG_INFO,"FPAD runs in foreground\n");
 	}
 
-	/* Open the WP connection */
+	/* Open the WP connection. fpacwpd is started 2 s after fpad and
+	 * may be late (slow start, clock jump at boot): fpad no longer gives
+	 * up, it works without the White Pages and the main loop below tries
+	 * again in 10 s, then every 60 s, as when fpacwpd is restarted while
+	 * fpad runs. */
 	if (wp_open("FPAD"))
 	{
-		fprintf(stderr, "\nFPAD cannot open WP service\n");
-		syslog(LOG_ERR, "Cannot open WP service\n");
-		closelog();
-	/* No White Page server - Close all opened sockets before aborting */
-		fprintf (stderr, "Closing opened sockets\n");
-		syslog(LOG_ERR, "Closing  opened sockets");
-		for (p = cfg.port ; (p != NULL) ; p = p->next)
-		{	
-			close (p->fd_call);
-			close (p->fd_digi);
-			close (p->fd_appli);
-			for (a = p->alias ; a != NULL ; a = a->next)
-				close (a->fd);
-			for (ap = p->applis ; ap != NULL ; ap = ap->next)
-				close (ap->fd);
-		}
-		close (fd_node[0]);
-		for (d = cfg.addrp ; (d != NULL) ; d = d->next)
-			close (d->fd);
-		for (i = 1, o = cfg.cover ; o != NULL ; i++, o = o->next)
-			close (fd_node[i]);
-	/* No White Page server - Remove all ROSE neighbour nodes */
-		fprintf (stderr, "Removing ROSE nodes\n");
-		syslog(LOG_ERR, "Removing ROSE nodes");
-		clear_nodes();
-		fprintf (stderr, "FPAD aborting\n");
-		syslog(LOG_ERR, "FPAD aborting");
-		return(1);
+		fprintf(stderr, "\nFPAD cannot open WP service yet, will try again in 10 s\n");
+		syslog(LOG_WARNING, "Cannot open WP service yet, will try again in 10 s\n");
+		wp_timeout = wp_monotonic() + 10L;
 	}
-	
-	fprintf (stdout, "FPAD opened WP service\n");
-	syslog(LOG_INFO,"FPAD opened WP service\n");
+	else
+	{
+		fprintf (stdout, "FPAD opened WP service\n");
+		syslog(LOG_INFO,"FPAD opened WP service\n");
+	}
 
 	for (;;) 
 	{
@@ -823,23 +801,25 @@ int main(int argc, char **argv)
 		 */
 
 		timeval.tv_usec = 0;
-		timeval.tv_sec  = 60;
+		/* Wake up sooner while the White Pages are closed, so
+		 * that the retry below is not put off by a whole minute */
+		timeval.tv_sec  = wp_is_open() ? 60 : 5;
 		n = select(maxfd + 1, &fdread, &fdwrite, NULL, &timeval);
 		
 		if (n < 0)
 			continue;
 
-		temps = time(NULL);
-
-		/* Check the WP connection */
-		if (!wp_is_open() && (wp_timeout < temps))
+		/* Check the WP connection (monotonic clock: see libwp.c) */
+		if (!wp_is_open() && (wp_timeout <= wp_monotonic()))
 		{
 			if (wp_open("FPAD"))
 			{
 				fprintf(stderr, "fpad : cannot open WP service\n");
 				syslog(LOG_ERR, "Cannot open WP service\n");
-				wp_timeout = temps + 60L;
+				wp_timeout = wp_monotonic() + 60L;
 			}
+			else
+				syslog(LOG_INFO, "FPAD opened WP service\n");
 		}
 			
 #ifdef __TCP__
@@ -948,14 +928,9 @@ syslog(LOG_INFO,"new connection on AF_INET (%d)\n", fd_tcp);
 			if ((u->fd != -1) && (FD_ISSET(u->fd, &fdread)))
 			{
 				len = read(u->fd, buffer+2, sizeof(buffer)-2);
-/* DEBUG F6BVP */
-				if (len <= 0)
-/* DEBUG F6BVP */
-/* DEBUG F6BVP */
 				if (len == 0) {
 					fprintf (stderr, "FPAD : CONNECTED read 0 length data\n");
 				}
-/* DEBUG F6BVP */
 				if (len < 0)
 				{
 					connection_done = 0;
@@ -970,9 +945,6 @@ syslog(LOG_INFO,"new connection on AF_INET (%d)\n", fd_tcp);
 					addrlen = sizeof(struct full_sockaddr_rose);
 					if (getpeername(u->fd, (struct sockaddr *)&wp, &addrlen) != -1) 
 					{
-//DEBUG F6BVP
-	syslog(LOG_INFO,"FPAD : connection_done update wp\n");
-//
 						wp_update_addr(&wp);
 					}
 
@@ -1019,16 +991,6 @@ syslog(LOG_INFO,"new connection on AF_INET (%d)\n", fd_tcp);
 					ioctl(u->fd, SIOCRSGCAUSE, &rose_cause); 
 
 					buffer[0] = 0xf0;
-					if ((i = ioctl(u->fd, SIOCRSGFACILITIES, &facilities)) == ENOIOCTLCMD) {
-						syslog(LOG_INFO,"\nNo system facilities available\n");
-						fprintf(stderr, "\nNo system facilities available\n");
-						syslog(LOG_ERR, "\nNo system facilities available\n");
-					}
-					else {
-						syslog(LOG_INFO,"\nSystem facilities returned %d\n", i);
-						fprintf(stderr, "\nSystem facilities returned %d\n", i);
-						syslog(LOG_ERR, "\nSystem facilities returned %d\n", i);
-					}
 				if (u->state == CONNECTED)
 					{
 						origin[0] = '\0';
@@ -1050,8 +1012,6 @@ syslog(LOG_INFO,"new connection on AF_INET (%d)\n", fd_tcp);
 					}
 					else
 					{
-			syslog(LOG_INFO,"facilities error %d : %s\n", errno, strerror(errno));
-			syslog(LOG_INFO, "%s\n", buffer); 						
 						sprintf(buffer+1, "*** No answer from %s\r*** %02X%02X - %s\r",
 							u->user,
 							rose_cause.cause, 
@@ -1470,9 +1430,7 @@ static int new_l2_connection(int fd, int verbose)
 			
 	strcpy(rsaddr, cfg.fulladdr);
 
-//DEBUG F6BVP
 	if (verbose) syslog(LOG_INFO,"new_L2_connection ndigi %d\n", ndigi);
-//
 	ask_wp = TRUE;
 
 	if (ndigi > 0)
@@ -1494,18 +1452,23 @@ static int new_l2_connection(int fd, int verbose)
 		{
 			memcpy(dnic, pdig, 4);
 
-			--ndigi;
-			ptr = ax25_ntoa(&exp.fsa_digipeater[ndigi-1]);
-			len = rose_add(ptr);
+			/* F6BVP 2026-11-13: no digipeater left reads index -1 */
+			if (--ndigi > 0)
+			{
+				ptr = ax25_ntoa(&exp.fsa_digipeater[ndigi-1]);
+				len = rose_add(ptr);
+			}
 		}
 		else if ((len == 4) && (ndigi > 0))
 		{
-			/* Check if dnic */			
+			/* Check if dnic */
 			memcpy(dnic, ptr, 4);
 
-			--ndigi;
-			ptr = ax25_ntoa(&exp.fsa_digipeater[ndigi-1]);
-			len = rose_add(ptr);
+			if (--ndigi > 0)
+			{
+				ptr = ax25_ntoa(&exp.fsa_digipeater[ndigi-1]);
+				len = rose_add(ptr);
+			}
 		}
 
 		/* Check if it the dest digi is a node callsign from wp */
@@ -1525,6 +1488,20 @@ static int new_l2_connection(int fd, int verbose)
 		}
 	}
 
+	/* F6BVP 2026-11-13: an AX.25 path has up to 8 digipeaters, a ROSE
+	 * address 6. Copied as they were, 7 of them went past the end of
+	 * srose_digis[] in wpu, rosebind or roseconnect. */
+	if (exp.fsa_ax25.sax25_ndigis - npos - 1 > ROSE_MAX_DIGIS || ndigi > ROSE_MAX_DIGIS)
+	{
+		syslog(LOG_WARNING, "new_l2_connection: %s, too many digipeaters for ROSE", pl2->user);
+		text[0] = 0xf0;
+		snprintf(text+1, sizeof(text)-1, "*** Too many digipeaters (ROSE: %d at most)\r", ROSE_MAX_DIGIS);
+		if (write(new, text, strlen(text)) < 0)
+			perror("FPAC write error:");
+		end(pl2);
+		return(-1);
+	}
+
 	/* Add the local callsign to the WP */
 	wpu.srose_family = AF_ROSE;
 	wpu.srose_ndigis = exp.fsa_ax25.sax25_ndigis - npos - 1;
@@ -1535,9 +1512,6 @@ static int new_l2_connection(int fd, int verbose)
 		wpu.srose_digis[n] = exp.fsa_digipeater[exp.fsa_ax25.sax25_ndigis - n - 1];
 
 	if ((wpu.srose_ndigis == 0) || (!wp_is_node(ax25_ntoa(&wpu.srose_digis[wpu.srose_ndigis-1]))))
-//DEBUG F6BVP
-	syslog(LOG_INFO,"new_L2_connection Add the local callsign to the WP");
-//
 		wp_update_addr(&wpu);
 	
 	roseconnect.srose_family = rosebind.srose_family = AF_ROSE;
@@ -1789,12 +1763,6 @@ static int new_l3_connection(int fd, char *port, int verbose)
 
 	/* Add requester in the WP */
 
-//DEBUG F6BVP
-	syslog(LOG_INFO,"FPAD : new_L3_connection Add requester in the WP\n");
-//
-//DEBUG F6BVP
-	syslog(LOG_INFO,"FPAD : new_L3_connection Add requester in the WP\n");
-//
 	if (wp_update_addr(&rsexp) != 0) 
 		syslog(LOG_ERR, "FPAD : new_l3_connection() cannot create/update wprecord\n");
 
@@ -1852,6 +1820,8 @@ static int new_l3_connection(int fd, char *port, int verbose)
 	/* The path at the far end has a digi in it. */
 	for (n = 0 ; n < rsexp.srose_ndigis ; n++) 
 	{
+		if (ndigi >= AX25_MAX_DIGIS)
+			goto too_many;
 		axconnect.fsa_digipeater[ndigi] = rsexp.srose_digis[n];
 
 
@@ -1874,6 +1844,8 @@ static int new_l3_connection(int fd, char *port, int verbose)
 			
 			memcpy(dnic, addr, 4);
 			dnic[4] = '\0';
+			if (ndigi >= AX25_MAX_DIGIS)
+				goto too_many;
 			if (ax25_aton_entry(dnic, axconnect.fsa_digipeater[ndigi].ax25_call) == -1) 							{
 				syslog(LOG_ERR, "new_l3_connection() invalid dnic - %s\n", dnic);
 				return(-1);
@@ -1885,6 +1857,8 @@ static int new_l3_connection(int fd, char *port, int verbose)
 	
 		/* Put the remote address sans DNIC into the digi chain. */
 		addr = rose_ntoa(&rsexp.srose_addr);
+		if (ndigi >= AX25_MAX_DIGIS)
+			goto too_many;
 		if (ax25_aton_entry(addr + 4, axconnect.fsa_digipeater[ndigi].ax25_call) == -1)
 		{
 			syslog(LOG_ERR, "new_l3_connection() invalid callsign - %s\n", addr + 4);
@@ -1896,6 +1870,8 @@ static int new_l3_connection(int fd, char *port, int verbose)
 	
 
 	/* And my local ROSE callsign. */
+	if (ndigi >= AX25_MAX_DIGIS)
+		goto too_many;
 	if (ax25_aton_entry(cfg.alt_callsign, axconnect.fsa_digipeater[ndigi].ax25_call) == -1)
 	{
 		syslog(LOG_ERR, "new_l3_connexion() invalid callsign - %s\n", cfg.alt_callsign);
@@ -1909,6 +1885,8 @@ static int new_l3_connection(int fd, char *port, int verbose)
 	/* A digi has been specified for this end. */
 	for (n = 0 ; n < rsrec.srose_ndigis ; n++) 
 	{
+		if (ndigi >= AX25_MAX_DIGIS)
+			goto too_many;
 		axconnect.fsa_digipeater[ndigi] = rsrec.srose_digis[n];
 		axconnect.fsa_digipeater[ndigi].ax25_call[6] &= ~AX25_HBIT;
 		ndigi++;
@@ -2014,6 +1992,16 @@ static int new_l3_connection(int fd, char *port, int verbose)
 	pl3->peer = pl2;
 
 	return(new);
+
+too_many:
+	/* F6BVP 2026-11-13: the digipeaters of the caller, the DNIC, the
+	 * address, this node and the digipeaters asked for at this end went
+	 * into the 8 of an AX.25 path without a check: up to 15, written past
+	 * the end of axconnect. The call is refused. */
+	syslog(LOG_WARNING, "new_l3_connection: call from %s @ %s, too many digipeaters for AX.25",
+	       ax25_ntoa(&rsexp.srose_call), rose_ntoa(&rsexp.srose_addr));
+	end(pl3);
+	return(-1);
 }
 
 static int new_alias_connection(alias_t *a, int verbose)
@@ -2091,14 +2079,19 @@ static int new_alias_connection(alias_t *a, int verbose)
 			
 		wp.srose_family = AF_ROSE;
 		wp.srose_ndigis = exp.fsa_ax25.sax25_ndigis - npos - 1;
-		
-		rose_aton (get_rose_addr(&rec), wp.srose_addr.rose_addr);
-		wp.srose_call = exp.fsa_ax25.sax25_call;
-		for ( n = 0 ; n < wp.srose_ndigis ; n++)
-			wp.srose_digis[n] = exp.fsa_digipeater[exp.fsa_ax25.sax25_ndigis - n - 1];
 
-		if ((wp.srose_ndigis == 0) || (!wp_is_node(ax25_ntoa(&wp.srose_digis[wp.srose_ndigis-1]))))
-			wp_update_addr(&wp);
+		/* F6BVP 2026-11-13: an AX.25 path has up to 8 digipeaters, a
+		 * ROSE address 6: a longer path is not recorded */
+		if (wp.srose_ndigis <= ROSE_MAX_DIGIS)
+		{
+			rose_aton (get_rose_addr(&rec), wp.srose_addr.rose_addr);
+			wp.srose_call = exp.fsa_ax25.sax25_call;
+			for ( n = 0 ; n < wp.srose_ndigis ; n++)
+				wp.srose_digis[n] = exp.fsa_digipeater[exp.fsa_ax25.sax25_ndigis - n - 1];
+
+			if ((wp.srose_ndigis == 0) || (!wp_is_node(ax25_ntoa(&wp.srose_digis[wp.srose_ndigis-1]))))
+				wp_update_addr(&wp);
+		}
 	}
 	
 	pl2 = calloc(sizeof(user_t), 1);
@@ -2549,14 +2542,19 @@ static int new_appli_connection(int fd, int accepted, char *appli)
 
 		wp.srose_family = AF_ROSE;
 		wp.srose_ndigis = exp.fsa_ax25.sax25_ndigis - npos - 1;
-	
-		rose_aton (get_rose_addr(&rec), wp.srose_addr.rose_addr);
-		wp.srose_call = exp.fsa_ax25.sax25_call;
-		for ( n = 0 ; n < wp.srose_ndigis ; n++)
-			wp.srose_digis[n] = exp.fsa_digipeater[exp.fsa_ax25.sax25_ndigis - n - 1];
 
-		if ((wp.srose_ndigis == 0) || (!wp_is_node(ax25_ntoa(&wp.srose_digis[wp.srose_ndigis-1]))))
-			wp_update_addr(&wp);
+		/* F6BVP 2026-11-13: an AX.25 path has up to 8 digipeaters, a
+		 * ROSE address 6: a longer path is not recorded */
+		if (wp.srose_ndigis <= ROSE_MAX_DIGIS)
+		{
+			rose_aton (get_rose_addr(&rec), wp.srose_addr.rose_addr);
+			wp.srose_call = exp.fsa_ax25.sax25_call;
+			for ( n = 0 ; n < wp.srose_ndigis ; n++)
+				wp.srose_digis[n] = exp.fsa_digipeater[exp.fsa_ax25.sax25_ndigis - n - 1];
+
+			if ((wp.srose_ndigis == 0) || (!wp_is_node(ax25_ntoa(&wp.srose_digis[wp.srose_ndigis-1]))))
+				wp_update_addr(&wp);
+		}
 	}
 
 	pid = fork();

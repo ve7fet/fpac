@@ -73,6 +73,7 @@ int interrupted = 0;
 
 static int state;
 static int resume = 0;
+static int named = 0;	/* file name given on the command line */
 static int total = 0;
 
 static int readlen   = 0;
@@ -97,14 +98,15 @@ static int day_n[] = { 0,31,59,90,120,151,181,212,243,273,304,334,0,0,0,0 };
 
 /* Convert a MS-DOS time/date pair to a UNIX date (seconds since 1 1 70). */
 
-int date_dos2unix(unsigned short time,unsigned short date)
+time_t date_dos2unix(unsigned short time,unsigned short date)
 {
-	int month,year,secs;
+	int month,year;
+	time_t secs;
 
 	month = ((date >> 5) & 15)-1;
 	year = date >> 9;
-	secs = (time & 31)*2+60*((time >> 5) & 63)+(time >> 11)*3600+86400*
-	    ((date & 31)-1+day_n[month]+(year/4)+year*365-((year & 3) == 0 &&
+	secs = (time & 31)*2+60*((time >> 5) & 63)+(time >> 11)*3600+(time_t)86400*
+	    ((date & 31)-1+day_n[month & 15]+(year/4)+year*365-((year & 3) == 0 &&
 	    month < 2 ? 1 : 0)+3653);
 			/* days since 1.1.70 plus 80's leap day */
 	return secs;
@@ -118,6 +120,8 @@ void date_unix2dos(int unix_date,unsigned short *time,
 {
 	int day,year,nl_day,month;
 
+	if (unix_date < 315532800)	/* MS-DOS dates begin in 1980 */
+		unix_date = 315532800;
 	*time = (unix_date % 60)/2+(((unix_date/60) % 60) << 5)+
 	    (((unix_date/3600) % 24) << 11);
 	day = unix_date/86400-3652;
@@ -138,12 +142,12 @@ void date_unix2dos(int unix_date,unsigned short *time,
 
 /* Convert yapp format 8 hex characters into Unix time */
 
-int yapp2unix(char * ytime)
+time_t yapp2unix(char * ytime)
 {
 	int i;
 	unsigned short time,date;
 	if(strlen(ytime)!=8) return 0;
-	for(i=0;i<8;i++) if(!isxdigit(ytime[i])) return 0;	
+	for(i=0;i<8;i++) if(!isxdigit((unsigned char)ytime[i])) return 0;	
 	time = strtoul(ytime+4,(char **)NULL,16);
 	ytime[4]=0;
 	date = strtoul(ytime,(char **)NULL,16);
@@ -315,15 +319,24 @@ static void Send_CN(char *reason)
 static void Send_HD(char *filename, long length)
 {
 	char buffer[257];
-	char size_buffer[12];
+	char name[201];
+	char size_buffer[24];
+	const char *p;
 	int  len_filename;
 	int  len_size;
 	int  len;
 	struct stat sb;
 	
-	sprintf(size_buffer, "%ld", length);
+	snprintf(size_buffer, sizeof(size_buffer), "%ld", length);
+
+	/* The header holds 255 bytes: a long path is sent without its
+	 * directories */
+	p = filename;
+	if (strlen(p) >= sizeof(name) && strrchr(p, '/') != NULL)
+		p = strrchr(p, '/') + 1;
+	snprintf(name, sizeof(name), "%s", p);
 	
-	len_filename = strlen(filename) + 1;		/* Include the NUL */
+	len_filename = strlen(name) + 1;		/* Include the NUL */
 	len_size     = strlen(size_buffer) + 1;		/* Include the NUL */
 	
 	len = len_filename + len_size;
@@ -337,7 +350,7 @@ static void Send_HD(char *filename, long length)
 	buffer[0] = SOH;
 	buffer[1] = len;
 
-	memcpy(buffer + 2, filename, len_filename);
+	memcpy(buffer + 2, name, len_filename);
 	memcpy(buffer + len_filename + 2, size_buffer, len_size);
 
 	if ((write(fd_out, buffer, len + 2)) < 0)
@@ -400,10 +413,29 @@ static unsigned char checksum(unsigned char *buf, int len)
 	return sum;
 }
 
+/*
+ * Name of a received file, from the header sent by the other station.
+ * F6BVP 2026-12-17: the name was used as it came, "/etc/..." or "../.."
+ * included. Only its last part is kept; a hidden file is refused.
+ */
+static const char *received_name(const char *name)
+{
+	const char *p;
+
+	for (p = name; *p; p++)
+		if (*p == '/' || *p == '\\')
+			name = p + 1;
+
+	return (*name == '\0' || *name == '.') ? NULL : name;
+}
+
 static int yapp_download_data(int *filefd, unsigned char *buffer)
 {
-	int i, hlen, length,file_time;
+	int i, nb, length;
+	time_t file_time = 0;
 	char Message[50];
+	char header[257];
+	const char *name;
 	char *hptr, *hfield[3];
 	struct stat sb;
 	unsigned char checksum;
@@ -438,29 +470,29 @@ static int yapp_download_data(int *filefd, unsigned char *buffer)
 				/* Parse header: 3 fields == YAPP C */
 /*				char *hptr, *hfield[3];*/
 				if ((length = buffer[1]) == 0) length = 256;
-				hptr = (char *)buffer + 2;
-				while (length > 0)
+				/* F6BVP 2026-12-17: the other station may send more
+				 * fields, or a last one without its NUL */
+				memcpy(header, buffer + 2, length);
+				header[length] = '\0';
+				hfield[0] = hfield[1] = hfield[2] = header + length;
+				hptr = header;
+				for (nb = 0; nb < 3 && hptr < header + length; nb++)
 				{
-/*					int hlen;*/
-					hlen = strlen(hptr) + 1;
-					hfield[(int)yappc++] = hptr;
-					hptr   += hlen;
-					length -= hlen;
+					hfield[nb] = hptr;
+					hptr += strlen(hptr) + 1;
 				}
 
-				if (yappc < 3)
-				{
-					yappc = 0;
-				}
-				else
-				{
+				yappc = (nb == 3);
+				if (yappc)
 					file_time = yapp2unix(hfield[2]);
-					yappc = 1;
-				}
 
 				if (*filefd == -1)
 				{
-					if ((*filefd = open(hfield[0], O_RDWR | O_APPEND | O_CREAT, 0666)) == -1)
+					/* The user named one file: a second one
+					 * is not written under another name */
+					name = named ? NULL : received_name(hfield[0]);
+					if (name == NULL ||
+					    (*filefd = open(name, O_RDWR | O_APPEND | O_CREAT, 0666)) == -1)
 					{
 						fprintf(stderr, "\n[Unable to open %s]\n", hfield[0]);
 						Send_NR("Invalid filename");
@@ -469,7 +501,7 @@ static int yapp_download_data(int *filefd, unsigned char *buffer)
 				}
 
 				fprintf(stderr, "Receiving %s %s %s", hfield[0], hfield[1],
-				    yappc ? ctime((time_t *)&file_time) : " ");	
+				    yappc ? ctime(&file_time) : " ");	
 
 				if (yappc) 
 				{
@@ -579,7 +611,6 @@ static void yapp_download(int filefd)
 	{
 		FD_ZERO(&sock_read);
 		FD_SET(fd_in, &sock_read);
-		FD_SET(fd_out, &sock_read);
 		
 		timeval.tv_usec = 0;
 		timeval.tv_sec  = TIMEOUT;
@@ -606,7 +637,15 @@ static void yapp_download(int filefd)
 		
 		if (FD_ISSET(fd_in, &sock_read))
 		{
-			if ((length = read(fd_in, buffer + buflen, 511)) > 0)
+			length = read(fd_in, buffer + buflen, 511);
+			if (length == 0 || (length < 0 && errno != EAGAIN && errno != EINTR))
+			{
+				/* F6BVP 2026-12-17: the other station has left;
+				 * the loop used to go on for ever */
+				Write_Status("Disconnected");
+				return;
+			}
+			if (length > 0)
 			{
 				buflen += length;
 				
@@ -625,7 +664,7 @@ static void yapp_download(int filefd)
 							if (!yapp_download_data(&filefd, buffer))
 								return;
 							buflen -= 2;
-							memcpy(buffer, buffer + 2, buflen);
+							memmove(buffer, buffer + 2, buflen);
 							used = TRUE;
 						}
 						break;
@@ -639,7 +678,7 @@ static void yapp_download(int filefd)
 							if (!yapp_download_data(&filefd, buffer))
 								return;
 							buflen -= length + 2;
-							memcpy(buffer, buffer + length + 2, buflen);
+							memmove(buffer, buffer + length + 2, buflen);
 							used = TRUE;
 						}
 						break;
@@ -680,8 +719,10 @@ static int yapp_upload_data(int filefd, char *filename, int filelength, unsigned
 			{
 				sprintf(Message, "SendData  %5d bytes transmitted", total);
 				Write_Status(Message);
-				outlen = read(filefd, outbuffer+2, readlen);
+				if ((outlen = read(filefd, outbuffer+2, readlen)) < 0)
+					outlen = 0;
 				outbufptr = 0;
+				start = temps;
 				/* sprintf(Message, "SendData  %5d bytes read", outlen);
 				Write_Status(Message); */
 
@@ -696,7 +737,7 @@ static int yapp_upload_data(int filefd, char *filename, int filelength, unsigned
 				}
 				/* if (outlen) Send_DT(outlen); */
 
-				if (yappc)
+				if (yappc && outlen)
 				{
 					outbuffer[outlen] = checksum(outbuffer+2, outlen-2);
 					outlen++;
@@ -737,8 +778,10 @@ static int yapp_upload_data(int filefd, char *filename, int filelength, unsigned
 
 				sprintf(Message, "SendData  %5d bytes transmitted", total);
 				Write_Status(Message);
-				outlen = read(filefd, outbuffer+2, readlen);
+				if ((outlen = read(filefd, outbuffer+2, readlen)) < 0)
+					outlen = 0;
 				outbufptr = 0;
+				start = temps;
 				if (outlen)
 				{
 /*		int	*/	length = outlen;
@@ -751,7 +794,7 @@ static int yapp_upload_data(int filefd, char *filename, int filelength, unsigned
 				/* if (outlen) Send_DT(outlen); */
 				state = STATE_SD;
 				
-				if (yappc)
+				if (yappc && outlen)
 				{
 					outbuffer[outlen] = checksum(outbuffer+2, outlen-2);
 					outlen++;
@@ -825,7 +868,6 @@ static void yapp_upload(int filefd, char *filename, long filelength)
 		FD_ZERO(&sock_read);
 		FD_ZERO(&sock_write);
 		FD_SET(fd_in, &sock_read);
-		FD_SET(fd_out, &sock_read);
 
 		if (state == STATE_SD)
 		{
@@ -886,12 +928,18 @@ static void yapp_upload(int filefd, char *filename, long filelength)
 					outbufptr += n;
 					outlen    -= n;
 					total     += n;
+					if (outlen == 0)
+						total -= yappc;
+				}
+				else if (n < 0 && errno != EAGAIN && errno != EINTR)
+				{
+					Write_Status("SndABORT");
+					return;
 				}
 			}
 				
 			if (outlen == 0)
 			{
-				total -= yappc;
 				if ((outlen = read(filefd, outbuffer+2, readlen)) > 0)
 				{
 					sprintf(Message, "SendData  %5d bytes transmitted", total);
@@ -923,7 +971,15 @@ static void yapp_upload(int filefd, char *filename, long filelength)
 		
 		if (FD_ISSET(fd_in, &sock_read))
 		{
-			if ((length = read(fd_in, buffer + buflen, 511)) > 0)
+			length = read(fd_in, buffer + buflen, 511);
+			if (length == 0 || (length < 0 && errno != EAGAIN && errno != EINTR))
+			{
+				/* F6BVP 2026-12-17: the other station has left;
+				 * the loop used to go on for ever */
+				Write_Status("Disconnected");
+				return;
+			}
+			if (length > 0)
 			{
 				buflen += length;
 				
@@ -942,7 +998,7 @@ static void yapp_upload(int filefd, char *filename, long filelength)
 							if (!yapp_upload_data(filefd, filename, filelength, buffer))
 								return;
 							buflen -= 2;
-							memcpy(buffer, buffer + 2, buflen);
+							memmove(buffer, buffer + 2, buflen);
 							used = TRUE;
 						}
 						break;
@@ -954,7 +1010,7 @@ static void yapp_upload(int filefd, char *filename, long filelength)
 							if (!yapp_upload_data(filefd, filename, filelength, buffer))
 								return;
 							buflen -= length + 2;
-							memcpy(buffer, buffer + length + 2, buflen);
+							memmove(buffer, buffer + length + 2, buflen);
 							used = TRUE;
 						}
 						break;
@@ -966,6 +1022,14 @@ static void yapp_upload(int filefd, char *filename, long filelength)
 	}
 }
 	
+/* Bytes per second; a transfer may end within the second, or be cut */
+static long cps(void)
+{
+	if (end < start)
+		end = time(NULL);
+	return (start != 0 && end > start) ? (long)(total / (end - start)) : total;
+}
+
 int main(int argc, char **argv)
 {
 	int  filefd;
@@ -1007,13 +1071,13 @@ int main(int argc, char **argv)
 		yapp_upload(filefd, argv[2], size);
 		close(filefd);
 		fprintf(stdout, "\n[Finished YAPP Upload, %d bytes Transmitted, %ld cps]\n", 
-				total, total / (end - start));
+				total, cps());
 		fflush(stdout);
 	}
 
 	else if (strcasecmp(argv[1], "-d") == 0)
 	{
-		if (strcasecmp(argv[2], "-r") == 0)
+		if (argc > 2 && strcasecmp(argv[2], "-r") == 0)
 		{
 			/* Forces resume */
 			resume = 1;
@@ -1031,12 +1095,13 @@ int main(int argc, char **argv)
 			Send_NR("Invalid filename");
 			return(1);
 		}
+		named = (filefd != -1);
 		fprintf(stdout, "\n[Downloading using YAPP]\n");
 		fflush(stdout);
 		yapp_download(filefd);
 		close(filefd);
 		fprintf(stdout, "\n[Finished YAPP Download, %d bytes received, %ld cps]\n",
-				total, total / (end - start));
+				total, cps());
 		fflush(stdout);
 	}
 

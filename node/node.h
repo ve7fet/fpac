@@ -63,6 +63,7 @@
 #define F_DarkCyan    "\033[0;36m"
 #define F_Gray        "\033[0;37m"
 #define F_DarkGray    "\033[1;90m"
+#define F_LightYellow "\033[38;5;229m"	/* 256-colour palette */
 /*Background Colours */
 #define B_Default      "\033[49m"
 #define B_Black        "\033[40m"
@@ -151,6 +152,7 @@ extern void free_cmdlist(struct cmd *list);
 extern void insert_cmd(struct cmd **list, struct cmd *new);
 extern int add_internal_cmd(struct cmd **list, char *name, int len, int visible, int (*function) (int argc, char **argv));
 extern int parse_args(char **argv, char *cmd);
+extern int parse_args_n(char **argv, int size, char *cmd);
 extern int cmdparse(struct cmd *cmdp, char *cmdline);
 
 /* in util.c */
@@ -182,8 +184,11 @@ extern void logout(char *reason);
 extern int do_alias(int argc, char **argv);
 extern int do_application(int argc, char **argv);
 extern int do_lang(int argc, char **argv);
+extern int do_qsl(int argc, char **argv);
 extern void lang_init(void);
 extern const char *T(const char *en);
+#define LANG_EN 0
+#define LANG_FR 1
 extern int UserLang;
 extern int do_bye(int argc, char **argv);
 extern int do_color(int argc, char **argv);

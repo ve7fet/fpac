@@ -1,20 +1,269 @@
-FPAC 4.1.6-rc12 — Pages Blanches conservées lors d'une mise à niveau du système (version candidate)
-===================================================================================================
+FPAC 4.2.3 — fpacnode et yapp plus sûrs
+=======================================
 
-  * Sur un système 32 bits passé à Debian 13 « trixie » (Raspberry Pi
-    OS 32 bits, par exemple), fpacwpd ne pouvait plus lire son fichier
-    des Pages Blanches : il écrivait « size error » et repartait d'un
-    fichier vide. fpacwpd et la purge nocturne wpmaint convertissent
-    maintenant l'ancien fichier d'eux-mêmes, et en gardent une copie
-    (fpacwp3.dat.time32-<date>).
+  * fpacnode n'arrête plus une session sur un mot très long, un
+    indicatif trop long ou un alias de fpac.conf qui s'appelle
+    lui-même. Il répond par un message. Les commandes ne changent pas.
 
-  * fpacwpd ne remplace plus un fichier des Pages Blanches abîmé par un
-    fichier vide. Il le met de côté (fpacwp3.dat.bad-<date>) et essaie
-    d'abord la copie fpacwp3.dat.old faite par wpmaint.
+  * yapp ne se fie plus au nom de fichier et à l'en-tête envoyés par
+    l'autre station, et s'arrête quand cette station part. Un sysop
+    qui utilise YPUT devrait installer cette version.
 
-  * fpacnode n'accueille plus chaque utilisateur par « .../loggedin:
-    Incorrect size » quand sa liste des utilisateurs connectés a été
-    écrite par un autre système : la liste repart simplement vide.
+  * fpacwpd annonce dans les pages blanches la BBS et le cluster DX à
+    l'écoute sur l'adresse ROSE du nœud : « c f1oyp-3 » fonctionne
+    maintenant depuis tous les nœuds, sans l'adresse. Rien à
+    configurer.
+
+  * fpacwpd ne répond plus par une erreur quand une station se
+    reconnecte avec la même adresse : fpad n'écrit plus « wp_set()
+    error » pour elle.
+
+  * Nouvelle ligne facultative dans fpac.conf, « SysopName = ... » :
+    la commande Status affiche le nom du sysop.
+
+  * fpac-node-setup garde les réponses d'une saisie interrompue,
+    exige la ville et demande le nom du sysop.
+
+  * fpacshell limite la réponse au mot de passe et ses arguments.
+    « telnet <machine> » sans port fonctionne sur les systèmes dont
+    /etc/services n'a pas de ligne telnet.
+
+  * doc/fpac-protocols.fr.md (et sa version anglaise) décrit
+    maintenant ce que fait fpacrtd depuis la 4.2.1 et la 4.2.2 : un
+    nœud qui n'a pas répondu est essayé de nouveau, et seul compte le
+    lien direct vers un voisin.
+
+  * Aucun fichier de configuration n'est à modifier.
+
+FPAC 4.2.2 — correctif de fpacrtd, fpac-node-setup en français
+==============================================================
+
+  * fpacrtd essaie de nouveau, après une heure puis de moins en moins
+    souvent, un nœud découvert qui ne répondait pas. Avant, une courte
+    panne de ce nœud le coupait jusqu'à ce que le sysop tape
+    fpacrtd -a. Les nœuds déjà en attente (fpacrtd -l) demandent une
+    dernière fois fpacrtd -a.
+
+  * Le script de configuration d'un nouveau nœud, fpac-node-setup,
+    parle français ou anglais (option -l fr|en) et vérifie chaque
+    réponse dès qu'elle est tapée. Il annonce aussi le nouveau nœud :
+    un voisin qui accepte les nouveaux nœuds n'a rien à ajouter. Les
+    nœuds déjà configurés n'ont rien à changer.
+
+FPAC 4.2.1 — correctif de fpacrtd
+=================================
+
+  * fpacrtd annonce maintenant à ses autres voisins un voisin joint
+    par la route du noyau qu'il a posée pour lui : un nœud
+    « Route = yes » sans ligne dans fpac.routes, ou un nœud accepté
+    provisoirement, n'est plus connu du seul nœud qui l'entend.
+
+FPAC 4.2 — routes ROSE dynamiques
+=================================
+
+Cette version rassemble les six versions candidates 4.2-rc1 à
+4.2-rc6, décrites plus bas, et un correctif de plus. La 4.2-rc6 a
+tourné sur les neuf nœuds du réseau depuis le 30 novembre 2026 sans
+défaut.
+
+  * Routes ROSE dynamiques : le nouveau démon fpacrtd apprend les
+    routes auprès des voisins directs, pose la route du noyau vers
+    chaque voisin marqué « Route = yes », et peut trouver seul un
+    nouveau nœud (FpacAnnounce, FpacDiscover, commande sysop HNodes).
+    Rien ne change sur un nœud qui ne le demande pas. Voir fpacrtd(1),
+    doc/dynamic-routes.md et doc/fpac-protocols.fr.md (nouveau : ce
+    que FPAC envoie sur l'air, en anglais et en français).
+
+  * Accès sysop plus sûr : SYSop n'accepte plus le mot de passe en
+    clair ; la clé MD5 fonctionne sur les nœuds 64 bits ; nouveau
+    programme fpacmd5. Le fpac.conf d'exemple ne donne plus de shell
+    root depuis la radio.
+
+  * Nouvelles commandes du nœud : DOc, NNetrom, QSl ; l'aide (HELP) et
+    la raison d'un appel ROSE refusé en français. Nouveau script
+    d'installation fpac-node-setup.
+
+  * De nombreuses corrections sur ce que tapent les utilisateurs
+    (Connect), sur fpad au démarrage et avec moins de dix interfaces
+    ROSE, sur le moniteur et sur l'échange des pages blanches.
+
+  * Nouveau dans la 4.2 : fpacwpd sort une vieille fiche des pages
+    blanches des vecteurs à la même seconde que le « wpmaint -d 30 »
+    de la nuit la marque supprimée. Des nœuds qui font leur
+    maintenance à des heures différentes n'ont plus des vecteurs
+    différents pendant une journée (« Vectors still differ »).
+
+FPAC 4.2-rc6 — routes ROSE dynamiques (version candidate, expérimentale)
+========================================================================
+
+  * fpacrtd n'appelle plus sans fin un nœud entendu sur un port qui
+    nous refuse : après trois sessions refusées, il revient au sysop
+    (fpacrt.pending), comme avec FpacDiscover = ask. Sa route
+    directe attend sa réponse quand un autre voisin mène déjà à lui.
+    La vérification des routes chaque minute ne repose plus la même
+    route toutes les minutes (« is no longer in the kernel »).
+
+  * fpad démarre de nouveau quand le module rose crée moins de dix
+    interfaces (rose_ndevs inférieur à 10 dans /etc/modprobe.d). Il
+    s'arrêtait sur « cannot find free ROSE device » et le nœud ne
+    fonctionnait pas.
+
+FPAC 4.2-rc5 — routes ROSE dynamiques (version candidate, expérimentale)
+========================================================================
+
+  * Passage en mode sysop : SYSop n'accepte plus le mot de passe en
+    clair, qui passait sur l'air. On répond avec les 5 caractères aux
+    positions demandées, ou avec la clé MD5. La clé MD5 était toujours
+    refusée sur les nœuds 64 bits (x86_64, aarch64) : elle est
+    maintenant juste. Le nouveau programme fpacmd5 calcule la réponse
+    sur la machine du sysop. Une réponse refusée est désormais
+    signalée.
+
+  * fpac.conf : la ligne « SYSop = fpacshell » est mise en commentaire
+    dans l'exemple. Elle donnait un shell root depuis la radio. Les
+    fpac.conf existants ne sont pas modifiés : il est conseillé aux
+    sysops de la commenter.
+
+  * fpacnode : HELP en français quand la session est en français
+    (37 fiches traduites) ; en mode sysop, « ? » affiche les commandes
+    sysop en couleur.
+
+  * aprslist n'écrit plus sur son terminal en démon (issue #11) ;
+    wpedit n'accepte plus que -c et -v (issue #14).
+
+FPAC 4.2-rc4 — routes ROSE dynamiques (version candidate, expérimentale)
+========================================================================
+
+  * Découverte des nouveaux nœuds. Avec « FpacAnnounce = yes » dans
+    fpac.conf, fpacrtd annonce son nœud à ses voisins toutes les 30
+    minutes. Un nœud qui entend l'annonce d'un nœud inconnu l'accepte
+    à titre provisoire, pose la route vers lui et l'appelle : un nouveau
+    nœud dont le seul voisin a FPAC 4.2 est relié en une minute
+    environ, sans rien écrire chez ce voisin. « FpacDiscover = ask »
+    attend plutôt l'accord du sysop, « FpacDiscover = no » coupe la
+    découverte. FpacAnnounce est désactivé par défaut : rien ne change
+    sur un nœud qui ne l'active pas.
+
+  * fpacnode : nouvelle commande sysop HNodes (HN), qui liste les nœuds
+    trouvés ainsi et les accepte (« HN CALL ») ou les refuse
+    (« HN -X CALL »). On fait de même depuis le shell avec
+    « fpacrtd -l », « -a CALL » et « -x CALL ».
+
+  * fpacrtd rappelle un voisin perdu après 1 minute, puis 5 minutes,
+    et seulement ensuite toutes les 30 minutes comme avant. Après un
+    redémarrage, un nœud est de nouveau relié en une minute environ au
+    lieu d'une demi-heure.
+
+  * fpacnode : la commande Routes affiche l'indicatif d'un voisin direct
+    inconnu des pages blanches en majuscules et tiré de son Path, et non
+    plus l'étiquette de son bloc Node (un bloc « Node = we4nc »
+    affichait « we4nc-? »).
+
+  * monitor ne se fige plus quand sa fenêtre change de taille ou que
+    l'écran est éteint.
+
+FPAC 4.2-rc3 — routes ROSE dynamiques (version candidate, expérimentale)
+========================================================================
+
+  * Un nouveau nœud n'a besoin d'aucune route fixe : fpacrtd pose la
+    route noyau vers chaque voisin marqué « Route = yes » dans
+    fpac.nodes. Avant, il fallait encore une ligne dans fpac.routes par
+    voisin, sinon fpacrtd ne pouvait pas l'appeler et le noyau ignorait
+    ses trames ROSE.
+
+  * Nouveau script fpac-node-setup : il demande les indicatifs,
+    l'adresse ROSE, l'adresse IP et le port UDP, le locator et les
+    voisins directs, puis écrit toute la configuration d'un nouveau
+    nœud, les scripts de démarrage et d'arrêt et un service systemd. Il
+    écrit aussi les lignes que chaque voisin doit ajouter à sa propre
+    configuration.
+
+  * fpad ne s'arrête plus au démarrage quand fpacwpd est un peu en
+    retard. Sur un Raspberry Pi, qui n'a pas d'horloge sauvegardée,
+    l'heure fait un saut en avant quand elle est réglée par le réseau,
+    et fpad renonçait à attendre les pages blanches : le nœud restait
+    hors service. fpad continue maintenant et se connecte aux pages
+    blanches quelques secondes plus tard.
+
+  * fpacnode : « Connect CALL via DIGI » utilise les digipeaters tapés,
+    même pour un indicatif trouvé dans les pages blanches, et les
+    messages de connexion montrent tout le chemin ROSE.
+
+FPAC 4.2-rc2 — routes ROSE dynamiques (version candidate, expérimentale)
+========================================================================
+
+  * fpacnode : la commande Connect n'arrête plus la session sur ce qui
+    est tapé : un indicatif très long, un « pays » de 3 chiffres qui
+    n'existe pas (« c CALL 208 175520 »), un DNIC ou un pays sans
+    adresse derrière (« c CALL 2080 »), ou une connexion ROSE par deux
+    ou trois digipeaters avec SSID. « c CALL FRA 175520 » garde son
+    adresse.
+
+  * fpad : un appel portant plus de digipeaters que n'en contient un
+    chemin AX.25 (8) ou une adresse ROSE (6) est refusé, au lieu d'être
+    recopié au-delà de la fin de l'adresse.
+
+  * fpacwpd : deux nœuds qui s'appellent en même temps (à 03:00, quand
+    tous les nœuds relancent fpacwpd) gardent une seule session,
+    choisie sur leurs vraies adresses ; les deux pouvaient être perdues
+    pendant 30 minutes.
+
+FPAC 4.2-rc1 — routes ROSE dynamiques (version candidate, expérimentale)
+========================================================================
+
+  * En français, la cause d'un appel ROSE en échec est traduite elle
+    aussi (« Aucune route ouverte vers l'adresse demandée » au lieu de
+    « No Route Opened for address specified », et les autres causes).
+
+  * Nouvelle commande « DOc » (DO) dans fpacnode : un court descriptif
+    de ce qu'offre le nœud, avec des exemples (trouver une station dans
+    les Pages Blanches, se connecter par le seul indicatif ou à une
+    adresse ROSE, les principales commandes), en français ou en
+    anglais selon LAng. Les textes, _doc.fr et _doc.en, sont installés
+    dans le dossier d'aide ; le sysop peut les adapter.
+
+  * fpad laisse de nouveau hors des Pages Blanches un utilisateur
+    arrivé par un autre nœud, comme FPAC 3.27 : une ligne de débogage
+    avait rendu la mise à jour systématique. Les restes de débogage
+    marqués « DEBUG F6BVP » sont retirés, avec les messages que fpad
+    écrivait à chaque connexion et déconnexion.
+
+  * Nouveau démon fpacrtd : un nœud peut apprendre des routes ROSE de
+    ses voisins directs au lieu de les avoir toutes écrites à la main
+    dans fpac.routes. Les adresses de nœuds et les DNIC entiers sont
+    échangés ; les routes de fpac.routes gardent toujours le dernier
+    mot.
+
+  * Rien ne change sur un nœud qui ne le demande pas : la fonction
+    est inactive tant que RouteAnnounce ou RouteLearn n'est pas écrit
+    dans fpac.conf, et un voisin ne participe qu'avec « Route = yes »
+    dans son bloc Node. Ne l'écrire que pour un voisin qui fait
+    tourner fpacrtd.
+
+  * Voir la page de manuel fpacrtd(1) et doc/dynamic-routes.md.
+
+  * Nouvelle commande NNetrom dans le nœud (NN suffit) : les voisins
+    NetRom, avec leur qualité et leurs échecs de liaison ; en couleur,
+    l'indicatif montre si la liaison vers le voisin est établie. Les sysops
+    peuvent retirer de fpac.conf les commandes externes NRNEigh et
+    NRNOdes (cat de /proc/net/nr_neigh et nr_nodes) : NNetrom et
+    NEtrom font le même travail.
+
+  * Nouvelle commande QSl dans le nœud (QS suffit) : une carte QSL qui
+    confirme votre connexion, affichée en texte dans la session. Un
+    sysop qui a un serveur web peut aussi la faire fabriquer en image
+    - l'image du nœud au recto, les informations au verso - et le
+    nœud donne le lien pour la télécharger. Voir doc/qsl.txt ; l'image
+    demande le paquet python3-pil.
+
+  * White Pages : une fiche valide de plus de 30 jours ne s'échange
+    plus entre nœuds. Un nœud qui ne purgeait jamais ses White Pages
+    rendait chaque semaine à tout le réseau les vieilles fiches que
+    les autres nœuds avaient supprimées. Gardez quand même le
+    « wpmaint -d 30 » nocturne sur chaque nœud.
+
+  * wpmaint efface une fiche supprimée la nuit où elle atteint le
+    délai de 7 jours, et non plus une nuit plus tard.
 
 FPAC 4.1.6-rc11 — fpad survit à la perte d'une interface (version candidate)
 ============================================================================

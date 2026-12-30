@@ -204,6 +204,8 @@ char *get_address(int fd, char *address)
 }
 
 
+/* Texts kept in English here (they also go to fpaclog); translated with
+ * T() only where they are shown to the user. */
 static char *reason(unsigned char cause)
 {
 	static char *desc;
@@ -582,6 +584,17 @@ static void netrom_show_relay(const char *nodecall)
 	free_proc_nr_nodes(nodes);
 }
 
+/*
+ * F6BVP 2026-11-15: the name of the correspondent as shown in the
+ * messages ("Trying", "Connected to", "Failure with", "Disconnected
+ * from"). User.dl_name keeps 31 characters only: it is a field of the
+ * record shared with the other fpacnode sessions (Users command), whose
+ * layout must not change. A ROSE address with two digis went past it
+ * and the second digi was cut in the messages ("F6BVP-14 @
+ * 2080,175512 F6BVP-5 ").
+ */
+static char dl_full[128];
+
 static int connect_to(char *address[], int family, int escape, char *source,
 		       struct rose_cause_struct *out_cause)
 {
@@ -598,7 +611,7 @@ static int connect_to(char *address[], int family, int escape, char *source,
 		struct sockaddr_in inet;
 	}
 	sockaddr;
-	char call[10], path[20], origin[80], *dest, *cp, *eol, *addr;
+	char call[10], path[20], origin[80], *dest, *cp, *eol, *addr, *service;
 	int ret;
 	unsigned retlen = sizeof(int);
 	int paclen;
@@ -665,13 +678,24 @@ static int connect_to(char *address[], int family, int escape, char *source,
 
 		addrlen = strlen(address[pos]);
 
+		/* F6BVP 2026-11-13: "c CALL 208 175520" (no such country) copied
+		 * from the NULL of des2dnic(), and "c CALL 2080" or "c CALL FRA"
+		 * (no address after them) took strlen(NULL): fpacnode died. */
 		if (addrlen == 3)
 		{
 			/* Country designator, given as its own argument */
-			memcpy(path, des2dnic(address[pos]), 4);
+			char *dn = des2dnic(address[pos]);
+
+			if (dn == NULL)
+			{
+				node_msg(T("Unknown country designator : %s"), address[pos]);
+				close(fd);
+				return (-1);
+			}
+			memcpy(path, dn, 4);
 			explicit_dnic = 1;
 			++pos;
-			addrlen = strlen(address[pos]);
+			addrlen = address[pos] ? strlen(address[pos]) : 0;
 		}
 		else if (addrlen == 4)
 		{
@@ -679,14 +703,20 @@ static int connect_to(char *address[], int family, int escape, char *source,
 			memcpy(path, address[pos], 4);
 			explicit_dnic = 1;
 			++pos;
-			addrlen = strlen(address[pos]);
+			addrlen = address[pos] ? strlen(address[pos]) : 0;
 		}
-// DEBUG F6BVP
-//		node_msg(T("ROSE address DNIC : %s , %s - %d digits"), path, address[pos], addrlen);
+
+		if (address[pos] == NULL)
+		{
+			node_msg(T("ROSE address missing after %s"), address[pos - 1]);
+			close(fd);
+			return (-1);
+		}
 
 		if ((addrlen != 6) && (addrlen != 10))
 		{
 			node_msg(T("Invalid ROSE address DNIC : %s , %s - %d digits"), path, address[pos], addrlen);
+			close(fd);
 			return (-1);
 		}
 
@@ -711,15 +741,23 @@ static int connect_to(char *address[], int family, int escape, char *source,
 		if (!explicit_dnic && addrlen == 6)
 			node_msg(T("*** No DNIC given, assuming the local DNIC : %s @ %s -- give the full address if the correspondent is on another network"), strupr(address[0]), roseaddr(path));
 
-		sprintf(User.dl_name, "%s @ %s", strupr(address[0]), roseaddr(path));
+		/* F6BVP 2026-11-13: dl_name holds 31 characters. A connection
+		 * through two or three digipeaters with an SSID went past its
+		 * end and the C library stopped fpacnode ("buffer overflow
+		 * detected"). The name shown is cut instead.
+		 * F6BVP 2026-11-15: the whole name goes into dl_full for the
+		 * messages, User.dl_name gets it cut to its field. */
+		snprintf(dl_full, sizeof(dl_full), "%s @ %s", strupr(address[0]), roseaddr(path));
 
 		++pos;
 
 		for (i = pos; address[i]; i++)
 		{
-			strcat(User.dl_name, " ");
-			strcat(User.dl_name, strupr(address[i]));
+			size_t used = strlen(dl_full);
+
+			snprintf(dl_full + used, sizeof(dl_full) - used, " %s", strupr(address[i]));
 		}
+		snprintf(User.dl_name, sizeof(User.dl_name), "%.*s", (int)sizeof(User.dl_name) - 1, dl_full);
 		sockaddr.rose.srose_family = AF_ROSE;
 		sockaddr.rose.srose_ndigis = 0;
 		if (ax25_aton_entry(address[0], sockaddr.rose.srose_call.ax25_call) ==
@@ -752,10 +790,6 @@ static int connect_to(char *address[], int family, int escape, char *source,
 		
 		addrlen = sizeof(struct full_sockaddr_rose);
 		
-// DEBUG F6BVP
-//		node_msg(T("ROSE address : %s via : %s"), path, address[pos]);
-//		node_msg("Connnect_to() digi %s", ax25_ntoa(&sockaddr.rose.srose_digis[0].ax25_call));
-//				
 		paclen = rs_config_get_paclen(NULL); 
 		eol = ROSE_EOL;
 		break;
@@ -782,7 +816,7 @@ static int connect_to(char *address[], int family, int escape, char *source,
 		snprintf(path, sizeof(path), "%s %s", nr_config_get_addr(NrPort), User.call);
 		if (ax25_aton(path, &sockaddr.ax25) == -1)
 		{
-			sprintf(path, "%s", nr_config_get_addr(NrPort));
+			snprintf(path, sizeof(path), "%s", nr_config_get_addr(NrPort));
 			ax25_aton(path, &sockaddr.ax25);
 		}
 		sockaddr.ax25.fsa_ax25.sax25_family = AF_NETROM;
@@ -797,9 +831,10 @@ static int connect_to(char *address[], int family, int escape, char *source,
 		if ((np = find_node(address[0], NULL)) == NULL)
 		{
 			node_msg(T("No such node"));
+			close(fd);
 			return -1;
 		}
-		strcpy(User.dl_name, print_node(np->alias, np->call));
+		snprintf(User.dl_name, sizeof(User.dl_name), "%s", print_node(np->alias, np->call));
 		if (ax25_aton(np->call, &sockaddr.ax25) == -1)
 		{
 			close(fd);
@@ -838,7 +873,7 @@ FSA*/
 			return -1;
 		}
 
-		sprintf(path, "%s %s", call, dest);
+		snprintf(path, sizeof(path), "%s %s", call, dest);
 
 		ax25_aton(path, &sockaddr.ax25);
 		sockaddr.ax25.fsa_ax25.sax25_family = AF_AX25;
@@ -875,8 +910,9 @@ FSA*/
 		sockaddr.ax25.fsa_digipeater[0].ax25_call[6] |= AX25_HBIT;
 		++sockaddr.ax25.fsa_ax25.sax25_ndigis;
 
-		if(address[1] != NULL)	strcpy(User.dl_name, strupr(address[1]));
-		strcpy(User.dl_port, strupr(address[0]));
+		/* F6BVP 2026-11-13: what the user typed, cut to the field */
+		if(address[1] != NULL)	snprintf(User.dl_name, sizeof(User.dl_name), "%s", strupr(address[1]));
+		snprintf(User.dl_port, sizeof(User.dl_port), "%s", strupr(address[0]));
 		sockaddr.ax25.fsa_ax25.sax25_family = AF_AX25;
 		addrlen = sizeof(struct full_sockaddr_ax25);
 		paclen = ax25_config_get_paclen(address[0]);
@@ -907,29 +943,31 @@ FSA*/
 		sp = NULL;
 		if (address[1] == NULL)
 			sp = getservbyname("telnet", "tcp");
+		/* no port typed and no "telnet" in /etc/services: port 23 */
+		service = address[1] ? address[1] : "23";
 		if (sp == NULL)
-			sp = getservbyname(address[1], "tcp");
+			sp = getservbyname(service, "tcp");
 		if (sp == NULL)
-			sp = getservbyport(htons(atoi(address[1])), "tcp");
+			sp = getservbyport(htons(atoi(service)), "tcp");
 		if (sp != NULL)
 		{
 			sockaddr.inet.sin_port = sp->s_port;
 		}
-		else if (atoi(address[1]) != 0)
+		else if (atoi(service) != 0)
 		{
-			sockaddr.inet.sin_port = htons(atoi(address[1]));
+			sockaddr.inet.sin_port = htons(atoi(service));
 		}
 		else
 		{
-			node_msg(T("Unknown service %s"), address[1]);
+			node_msg(T("Unknown service %s"), service);
 			close(fd);
 			return -1;
 		}
 		strcpy(User.dl_name, inet_ntoa(sockaddr.inet.sin_addr));
 		if (sp != NULL)
-			strcpy(User.dl_port, sp->s_name);
+			snprintf(User.dl_port, sizeof(User.dl_port), "%s", sp->s_name);
 		else
-			sprintf(User.dl_port, "%d", ntohs(sockaddr.inet.sin_port));
+			snprintf(User.dl_port, sizeof(User.dl_port), "%d", ntohs(sockaddr.inet.sin_port));
 		addrlen = sizeof(struct sockaddr_in);
 		paclen = 1024;
 		eol = INET_EOL;
@@ -938,8 +976,11 @@ FSA*/
 		node_msg(T("Unsupported address family"));
 		return -1;
 	}
+	/* the other families: the name is short, the same in both */
+	if (family != AF_ROSE)
+		snprintf(dl_full, sizeof(dl_full), "%s", User.dl_name);
 	if (family == AF_FLEXNET)
-		node_msg(T("Trying %s%s..."), (source) ? source : "", User.dl_name);
+		node_msg(T("Trying %s%s..."), (source) ? source : "", dl_full);
 	else if (family == AF_AX25)
 	{
 		/* F6BVP 2026-09-16: name the port (User.dl_port, set a few
@@ -948,14 +989,14 @@ FSA*/
 		 * actually being tried. Bernard 2026-09-16: put it inside the
 		 * existing "(user port)" parenthesis rather than after it. */
 		if (source && strcmp(source, "(user port) ") == 0)
-			node_msg(T("Trying (user port %s) %s... Type <RETURN> to abort"), User.dl_port, User.dl_name);
+			node_msg(T("Trying (user port %s) %s... Type <RETURN> to abort"), User.dl_port, dl_full);
 		else if (source && strcmp(source, "(heard) ") == 0)
-			node_msg(T("Trying (heard on port %s) %s... Type <RETURN> to abort"), User.dl_port, User.dl_name);
+			node_msg(T("Trying (heard on port %s) %s... Type <RETURN> to abort"), User.dl_port, dl_full);
 		else
-			node_msg(T("Trying %s%s %s... Type <RETURN> to abort"), (source) ? source : "", User.dl_port, User.dl_name);
+			node_msg(T("Trying %s%s %s... Type <RETURN> to abort"), (source) ? source : "", User.dl_port, dl_full);
 	}
 	else
-		node_msg(T("Trying %s%s... Type <RETURN> to abort"), (source) ? source : "", User.dl_name);
+		node_msg(T("Trying %s%s... Type <RETURN> to abort"), (source) ? source : "", dl_full);
 	usflush(User.fd);
 	/*
 	 * Ok. Now set up a non-blocking connect...
@@ -994,14 +1035,14 @@ FSA*/
 				rose_cause.diagnostic = 0;
 				break;
 			}
-			node_msg(T("*** Failure with %s"), User.dl_name);
-			node_msg("*** %s", reason(rose_cause.cause));
+			node_msg(T("*** Failure with %s"), dl_full);
+			node_msg("*** %s", T(reason(rose_cause.cause)));
 			if (out_cause)
 				*out_cause = rose_cause;
 		}
 		else
 		{
-			node_msg(T("*** Failure with %s"), User.dl_name);
+			node_msg(T("*** Failure with %s"), dl_full);
 			node_msg("*** %s", strerror(errno));
 		}
 		close(fd);
@@ -1042,18 +1083,13 @@ FSA*/
 				{
 					cp = strdup(strerror(ret));
 					strlwr(cp);
-					node_msg(T("*** Failure with %s"), User.dl_name);
+					node_msg(T("*** Failure with %s"), dl_full);
 					node_msg("*** %s", cp);
-					fpaclog(LOGLVL_GW, "Failure with %s: %s", User.dl_name, cp);
+					fpaclog(LOGLVL_GW, "Failure with %s: %s", dl_full, cp);
 					free(cp);
 				}
 				else
 				{
-/* DEBUG F6BVP 			i = ioctl(fd, SIOCRSGFACILITIES, &facilities); 
-					syslog(LOG_INFO,"\nSystem facilities returned %d\n", i);
-					fprintf(stderr, "\nSystem facilities returned %d\n", i);
-					syslog(LOG_ERR, "\nSystem facilities returned %d\n", i);
-*/				
 					/* Get the cause and diag */
 					rose_cause.cause = ROSE_LOCAL_PROCEDURE;
 					rose_cause.diagnostic = 0;
@@ -1067,15 +1103,12 @@ FSA*/
 								ax25_ntoa(&facilities.fail_call),
 								fpac2asc(&facilities.fail_addr));
 					}
-					else
-	/*				node_msg("facilities error %d %s\n", errno, strerror(errno));*/
-					node_msg(T("*** Failure with %s%s"), User.dl_name, origin);
-					node_msg("*** %s", cp);
+					node_msg(T("*** Failure with %s%s"), dl_full, origin);
+					node_msg("*** %s", T(cp));
 					free(cp);
 					if (out_cause)
 						*out_cause = rose_cause;
 
-/*				node_msg("fail call : %s at adresse %s\n", ax25_ntoa(&facilities.fail_call), fpac2asc(&facilities.fail_addr)); 					*/
 				}
 				close(fd);
 				return -1;
@@ -1113,12 +1146,12 @@ FSA*/
 		else
 			{
 			if (escape == -1)
-				node_msg(T("*** Connected to %s"), User.dl_name);
+				node_msg(T("*** Connected to %s"), dl_full);
 			else
-				node_msg(T("*** Connected to %s (Escape: ~. )"), User.dl_name);
+				node_msg(T("*** Connected to %s (Escape: ~. )"), dl_full);
 			}
 		usflush(User.fd);
-		fpaclog(LOGLVL_GW, "Connected to %s", User.dl_name);
+		fpaclog(LOGLVL_GW, "Connected to %s", dl_full);
 	}
 	if (init_io(fd, paclen, eol) == -1)
 	{
@@ -1312,6 +1345,63 @@ static int is_wp_node(char *callsign, struct full_sockaddr_rose *wpaddr)
 	return 0;
 }
 
+/*
+ * F6BVP 2026-11-15: argv[] for a callsign found in the White Pages:
+ * the ROSE address of the record in argv[2], then the digis. The digis
+ * typed by the user after "via" come first: "c CALL via DIGI" used to
+ * take the digis of the record and drop DIGI without a word. Without
+ * "via" (or with nothing after it) the digis of the record are used.
+ * Returns the new argc, -1 when too many digis were typed.
+ */
+static int wp_route_args(char **argv, int argc, int via_used,
+			 struct full_sockaddr_rose *wpaddr, char *roseroute,
+			 char rosedigi[][10])
+{
+	int n, nd;
+
+	strcpy(roseroute, rose_ntoa(&wpaddr->srose_addr));
+
+	if (via_used && argc > 2)
+	{
+		/* after "via" was removed: argv = c CALL DIGI... */
+		nd = argc - 2;
+		if (nd > ROSE_MAX_DIGIS)
+		{
+			node_msg(T("Too many digis (%d), %d at most"), nd, ROSE_MAX_DIGIS);
+			return -1;
+		}
+		for (n = 0; n < nd; n++)
+		{
+			if (strlen(argv[2 + n]) >= 10)
+			{
+				node_msg(T("Invalid digi %s"), argv[2 + n]);
+				return -1;
+			}
+			strcpy(rosedigi[n], argv[2 + n]);
+		}
+		argv[2] = roseroute;
+		for (n = 0; n < nd; n++)
+			argv[3 + n] = rosedigi[n];
+		argc = 3 + nd;
+		if (wpaddr->srose_ndigis > 0)
+			node_msg(T("*** %s: digi %s given, White Pages digi %s not used"),
+				 strupr(argv[1]), strupr(rosedigi[0]),
+				 ax25_ntoa(&wpaddr->srose_digis[wpaddr->srose_ndigis - 1]));
+	}
+	else
+	{
+		argv[2] = roseroute;
+		argc = 3;
+		for (n = wpaddr->srose_ndigis - 1; n >= 0; n--)
+		{
+			strcpy(rosedigi[n], ax25_ntoa(&wpaddr->srose_digis[n]));
+			argv[argc++] = rosedigi[n];
+		}
+	}
+	argv[argc] = NULL;
+	return argc;
+}
+
 /* Initiate a connexion to destination 
  * via optional port specification
  * using protocol according to callsign SSID
@@ -1337,6 +1427,7 @@ int do_connect(int argc, char **argv)
 	char destaddr[11];
 	char origin[80];
 	char rsaddr[11];
+	char country_dnic[5];
 	char *source;
 	wp_t wpt;
 	ax25_address ax25;
@@ -1362,10 +1453,14 @@ int do_connect(int argc, char **argv)
 	int argc_before_via = 0;
 	int eff_argc;
 
+	/* F6BVP 2026-11-13: the three buffers held 10 bytes and the word the
+	 * user typed was copied into argvp[2] whatever its length (heap
+	 * overflow). They are now ARGVP_LEN long and filled by snprintf(). */
+#define ARGVP_LEN	64
 	argvp = calloc(10, sizeof(*argvp));
 	argvp_base = argvp;
 	for (n=0 ; n< 3; n++)
-		argvp[n] = calloc(10, sizeof(**argvp));
+		argvp[n] = calloc(ARGVP_LEN, sizeof(**argvp));
 	source = NULL;
 
 	/* Delete the "v" or "via" */
@@ -1424,7 +1519,7 @@ int do_connect(int argc, char **argv)
 			 * place (it null-terminates each token, so alias.path
 			 * itself is only good for this until then). */
 			node_msg("*** Alias %s -> %s", argv[1], alias.path);
-			argc = parse_args(argv + 1, alias.path) + 1;
+			argc = parse_args_n(argv + 1, 31, alias.path) + 1;
 		}
 
 		/* Check if its is a known port */
@@ -1453,16 +1548,8 @@ int do_connect(int argc, char **argv)
 		 */
 		else if ((eff_argc == 2) && (is_wp_node(argv[1], &wpaddr)))
 		{
-			strcpy(roseroute, rose_ntoa(&wpaddr.srose_addr));
-
-			argv[2] = roseroute;
-			argc = 3;
-			for (n = wpaddr.srose_ndigis - 1; n >= 0; n--)
-			{
-				strcpy(rosedigi[n], ax25_ntoa(&wpaddr.srose_digis[n]));
-				argv[argc++] = rosedigi[n];
-			}
-			argv[argc] = NULL;
+			if ((argc = wp_route_args(argv, argc, via_used, &wpaddr, roseroute, rosedigi)) < 0)
+				goto done;
 			family = AF_ROSE;
 			source = "(fpac wp) ";
 		}
@@ -1482,16 +1569,8 @@ int do_connect(int argc, char **argv)
 		/* Check if in FPAC WP */
 		else if ((eff_argc == 2) && (is_wp(argv[1], &wpaddr)))
 		{
-			strcpy(roseroute, rose_ntoa(&wpaddr.srose_addr));
-
-			argv[2] = roseroute;
-			argc = 3;
-			for (n = wpaddr.srose_ndigis - 1; n >= 0; n--)
-			{
-				strcpy(rosedigi[n], ax25_ntoa(&wpaddr.srose_digis[n]));
-				argv[argc++] = rosedigi[n];
-			}
-			argv[argc] = NULL;
+			if ((argc = wp_route_args(argv, argc, via_used, &wpaddr, roseroute, rosedigi)) < 0)
+				goto done;
 			family = AF_ROSE;
 			source = "(fpac wp) ";
 		}
@@ -1501,8 +1580,13 @@ int do_connect(int argc, char **argv)
 		{
 			if ((strlen(argv[2]) == 3) && (des2dnic(argv[2]) != NULL))
 			{
-				/* Digi is a country designator */
-				strcpy(argv[2], des2dnic(argv[2]));
+				/* Digi is a country designator. F6BVP 2026-11-13: its
+				 * DNIC (4 digits) was written over the 3 letters in the
+				 * command line, and its terminating zero erased the first
+				 * character of the next word: "c CALL FRA 175520" lost
+				 * the address. It goes into a buffer of its own. */
+				snprintf(country_dnic, sizeof(country_dnic), "%s", des2dnic(argv[2]));
+				argv[2] = country_dnic;
 				family = AF_ROSE;
 				strncpy(explicit_rose_call, argv[1], sizeof(explicit_rose_call) - 1);
 			}
@@ -1540,7 +1624,8 @@ int do_connect(int argc, char **argv)
 		else if ((eff_argc == 2) && ((flx = find_dest(argv[1], NULL)) != NULL))
 		{						/* Check FlexNet */
 			k = 1;
-			strcpy(netromcall, argv[1]);
+			/* find_dest() compares 9 characters only */
+			snprintf(netromcall, sizeof(netromcall), "%s", argv[1]);
 			flgt = find_gateway(flx->addr, NULL);
 			if (flgt == NULL)
 			{
@@ -1551,15 +1636,15 @@ int do_connect(int argc, char **argv)
 /*			argv[k++] = ax25_config_get_name(flgt->dev); */
 			argv[k++] = flgt->dev;
 			argv[k++] = netromcall;
-		while ((k - 3) < AX25_MAX_DIGIS && flgt->digis[k - 3][0] != '\0')
+		while ((k - 2) < AX25_MAX_DIGIS && flgt->digis[k - 3][0] != '\0')
 			{
 				k++;
 				argv[k-1] = flgt->digis[(k) - 3];
 			}
 		if (strspn(argv[k-1], "0123456789") == strlen(argv[k-1])) {
-			strcpy(destaddr, argv[k-1]);
+			snprintf(destaddr, sizeof(destaddr), "%s", argv[k-1]);
 			argv[k-1] = flgt->call;
-			strcpy(argv[k], destaddr); 	
+			argv[k] = destaddr;
 			k++;
 		}
 		else {
@@ -1596,9 +1681,9 @@ int do_connect(int argc, char **argv)
 			/* Fallback : connexion via le port par défaut de la configuration */
 			if (eff_argc == 2)
 				netrom_near_help(argv[1]);
-			strcpy(argvp[0], argv[0]);
-			strcpy(argvp[1], cfg.def_port);
-			strcpy(argvp[2], argv[1]);
+			snprintf(argvp[0], ARGVP_LEN, "%s", argv[0]);
+			snprintf(argvp[1], ARGVP_LEN, "%s", cfg.def_port);
+			snprintf(argvp[2], ARGVP_LEN, "%s", argv[1]);
 
 			/* F6BVP 2026-09-16: carry over any explicit "via DIGI..."
 			 * digipeaters instead of silently dropping them -- see
@@ -1834,7 +1919,6 @@ rose_retry:
 					ax25_ntoa(&facilities.fail_call),
 					fpac2asc(&facilities.fail_addr));
 		}
-		else
 
 		if (*origin)
 			node_msg(T("*** Disconnected%s"), origin);
@@ -1852,7 +1936,7 @@ rose_retry:
 		}
 
 		node_msg("*** %02X%02X - %s", rose_cause.cause,
-				 rose_cause.diagnostic, reason(rose_cause.cause));
+				 rose_cause.diagnostic, T(reason(rose_cause.cause)));
 
 	}
 
@@ -1860,7 +1944,7 @@ rose_retry:
 	}
 
 	close(fd);
-	fpaclog(LOGLVL_GW, "Disconnected from %s%s", User.dl_name, origin);
+	fpaclog(LOGLVL_GW, "Disconnected from %s%s", dl_full, origin);
 	if (stay)
 	{
 		set_eolmode(User.fd, EOLMODE_TEXT);
