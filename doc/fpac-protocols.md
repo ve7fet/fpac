@@ -248,6 +248,10 @@ that station was last seen, possibly the digipeaters to reach it, a name,
 a town and a locator.
 Nodes have records too, marked as such.
 
+Since FPAC 4.2.3, `fpacwpd` also gives a user record to each local
+service, such as a BBS or a DX cluster, that listens on the ROSE address
+of the node, and dates it again every 7 days.
+
 A node learns a record when a station uses it, when the sysop edits its
 White Pages, or from a neighbour; it passes what it learns on to its
 other neighbours, so that every record reaches every node.

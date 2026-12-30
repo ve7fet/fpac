@@ -265,6 +265,10 @@ station a été vue en dernier, éventuellement les digipeaters pour la
 joindre, un nom, une ville et un locator.
 Les nœuds ont aussi des fiches, marquées comme telles.
 
+Depuis FPAC 4.2.3, `fpacwpd` donne aussi une fiche d'utilisateur à chaque
+service local, comme une BBS ou un cluster DX, à l'écoute sur l'adresse
+ROSE du nœud, et la redate tous les 7 jours.
+
 Un nœud apprend une fiche quand une station l'utilise, quand
 l'opérateur modifie ses pages blanches, ou par un voisin ; il transmet
 ce qu'il apprend à ses autres voisins, pour que chaque fiche arrive à

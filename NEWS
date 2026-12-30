@@ -9,6 +9,10 @@ FPAC 4.2.3 — safer fpacnode and yapp
     other station, and stops when that station leaves. A sysop who
     uses YPUT should install this version.
 
+  * fpacwpd announces in the White Pages the BBS and the DX cluster
+    that listen on the ROSE address of the node: "c f1oyp-3" now works
+    from every node, without the address. Nothing to configure.
+
   * fpacwpd no longer answers with an error when a station connects
     again with the same address: fpad stops logging "wp_set() error"
     for it.
